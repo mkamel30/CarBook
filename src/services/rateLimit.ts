@@ -138,6 +138,11 @@ export const loginLimiter = createRateLimiter({ limit: 10, windowMs: 60_000 });
 /** /api/auth/token-login — deep-link code/token redemption; 10/min per IP. */
 export const tokenLoginLimiter = createRateLimiter({ limit: 10, windowMs: 60_000 });
 
+/** /api/auth/renew — session rotation. Each accepted call writes a revocation
+ *  row, so a client stuck in a renew loop must not be able to grow that table:
+ *  6/min per IP, which is far above one renewal per app open or resume. */
+export const sessionRenewLimiter = createRateLimiter({ limit: 6, windowMs: 60_000 });
+
 /** /api/auth/device — register + refresh; 20/min per IP (a phone may
  *  legitimately refresh twice per app open when several devices share NAT). */
 export const deviceAuthLimiter = createRateLimiter({ limit: 20, windowMs: 60_000 });

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, lazy, Suspense, memo, useCallback } from 'react';
-import { Car, PlusCircle, AlertTriangle } from 'lucide-react';
+import { PlusCircle, AlertTriangle } from 'lucide-react';
 import { useTranslation } from '@/i18n/context';
 
 // Layout Components
@@ -276,7 +276,7 @@ export default function WorkbenchPage() {
             </div>
           ) : bodyMode === 'firstRun' ? (
             <div className="max-w-md mx-auto my-20 text-center bg-slate-950 p-8 rounded-xl border border-slate-800">
-              <Car className="w-12 h-12 text-amber-500 mx-auto mb-4" />
+              <img src="/logo-wordmark.png" alt="CarBook" className="h-10 w-auto mx-auto mb-4" />
               <h2 className="text-base font-semibold mb-2">{t('app_welcome_title')}</h2>
               <p className="text-xs text-slate-400 mb-6">
                 {t('app_welcome_desc')}

@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  Car,
   Fuel,
   Wrench,
   AlertTriangle,
@@ -60,14 +59,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
       } border-slate-800`}
     >
       <div>
-        {/* App Branding */}
+        {/* App Branding: the official wordmark. It is keyed to transparency, so
+            it sits on the slate-950 chrome without a visible plate. */}
         <div className="p-4 border-b border-slate-800 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Car className="text-amber-500 w-6 h-6 shrink-0" />
-            <div>
-              <h1 className="font-bold text-sm tracking-wide">CarBook</h1>
-              <p className="text-xs text-slate-400">{t('app_tagline')}</p>
-            </div>
+          <div className="min-w-0">
+            <img src="/logo-wordmark.png" alt="CarBook" className="h-7 w-auto max-w-full" />
+            <p className="text-xs text-slate-400 mt-1.5">{t('app_tagline')}</p>
           </div>
         </div>
 

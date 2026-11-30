@@ -59,11 +59,10 @@ export async function GET(req: NextRequest) {
       box-shadow: 0 20px 40px rgba(0,0,0,0.6);
     }
     .logo {
-      width: 72px;
-      height: 72px;
-      margin: 0 auto 16px;
+      width: min(220px, 100%);
+      height: auto;
+      margin: 0 auto 18px;
       display: block;
-      border-radius: 18px;
     }
     h2 {
       margin: 0 0 8px 0;
@@ -99,7 +98,7 @@ export async function GET(req: NextRequest) {
 </head>
 <body>
   <div class="card">
-    <img class="logo" src="/logo.png" alt="CarBook">
+    <img class="logo" src="/logo-wordmark.png" alt="CarBook">
     <h2>تم تسجيل الدخول بنجاح!</h2>
     <p>اضغط الزر أدناه للعودة إلى تطبيق CarBook وإكمال المزامنة.</p>
     <a id="openApp" class="btn" href="${appUrl}">العودة للتطبيق الآن</a>

@@ -99,7 +99,7 @@ It is a separate project with its own `package.json`, `tsconfig.json` and Vitest
 | `sync_counter` | One row, `id = 1`. The source of every `seq` value. |
 | `device_sessions` | One row per signed-in device. Stores only the SHA-256 of the refresh token. |
 | `auth_codes` | One-time OAuth→device handoff codes. Primary key is SHA-256(code); the raw code is never stored. `exp` (10 min) and `used` (flipped atomically at redemption) make a captured URL die after one use or on expiry. |
-| `revocations` | Deny-list of `jti` values for logged-out web sessions, with the revoked token's own `exp`. Persisted so a restart cannot resurrect logged-out cookies; hydrated into an in-process cache at boot (`src/instrumentation.ts`) and GC'd opportunistically. |
+| `revocations` | Deny-list of `jti` values for killed web sessions, with the revoked token's own `exp` and a `deny_from` second. Persisted so a restart cannot resurrect logged-out cookies; hydrated into an in-process cache at boot (`src/instrumentation.ts`) and GC'd opportunistically. A logout refuses at once (`deny_from = 0`); a session rotation schedules the refusal one minute ahead (`RENEW_GRACE_SECONDS`) so in-flight requests carrying the replaced credential still land. |
 
 The database path is resolved as `explicit argument → CARBOOK_DB_PATH → ./car_maintenance.db`. That ordering is what lets a deployment keep data outside the checkout, and what lets the test suite run against throwaway files.
 
@@ -211,6 +211,21 @@ One convention that is easy to get wrong: content branches on `lang !== 'ar'`, n
 
 **Theming.** `src/theme/context.tsx` defines four themes — Material 3 Expressive (default), Glassmorphism, Light Minimal, Terminal — as CSS custom-property token blocks. Components consume tokens, so adding a theme touches no component file.
 
+**Branding assets.** Two masters live at the repository root: `carbook_app_icon.jpeg` (the square mark) and `carbook_brand_logo.jpeg` (the horizontal lockup); both are the authoritative art and are never edited in place. Everything else is derived from them and is committed as the generated result:
+
+| Surface | File | Notes |
+| --- | --- | --- |
+| Launcher / PWA mark | `public/logo.png` (512²), `public/icons/icon-192.png`, `icon-512.png`, `apple-touch-icon.png` | Referenced by `src/app/layout.tsx` and `public/manifest.webmanifest`. |
+| Maskable PWA icon | `public/icons/icon-maskable-512.png` | The mark inset to 80 % over a blurred extension of its own background, so no flat seam survives the round mask. |
+| Favicon | `public/favicon.ico` | Real ICO container: 16/32/48 PNG-encoded entries. |
+| Wordmark on dark chrome | `public/logo-wordmark.png` | The lockup with its navy keyed to transparency (luminance ramp), used by the desktop sidebar, the first-run card, and `/app-login`. |
+| Plate for light contexts | `public/logo-brand.png` | Opaque navy card, rounded — README letterheads and the printable dossier header, where a transparent wordmark would lose its white half. |
+| Android launcher | `android/app/src/main/res/mipmap-{m,h,xh,xxh,xxxh}dpi/ic_launcher{,_round,_foreground}.png` | Legacy PNGs (minSdk 24) plus adaptive foregrounds at 108/162/216/324/432 px; `mipmap-anydpi-v26/*.xml` composites the foreground over `@color/ic_launcher_background`. |
+| Splash | `android/app/src/main/res/values/styles.xml` | androidx core-splashscreen draws `@mipmap/ic_launcher` on `windowSplashScreenBackground`, which must equal `ic_launcher_background` (`#121d2f`) or the icon plate reads as a box. `capacitor.config.ts` `android.backgroundColor` matches it too. |
+| Bundled shell copies | `mobile/public/logo.png`, `logo-wordmark.png`, `logo-brand.png` | The Capacitor WebView resolves `/…` against `mobile/dist`, so any asset used by shared components must exist there as well as in `public/`. |
+
+There is no SVG icon and no `drawable*/splash.png` any more: the old `public/icons/icon.svg` and the eleven unreferenced splash bitmaps were deleted with the switch, and nothing in `res/`, the manifest, or Gradle names them. Regeneration is a one-off Sharp pass over the two masters (resize → rounded/circle masks → luminance key → ICO assembly); Sharp is not a declared dependency, so re-generating needs `npx --yes sharp@0.35.5`-style ad-hoc tooling rather than a repo script.
+
 ---
 
 ## 10. Security model
@@ -223,7 +238,9 @@ What is enforced, and the limits of each control.
 
 **OAuth → device handoff.** Browser sign-in for the app mints a **single-use 10-minute authorization code**, never a durable token in a URL: only SHA-256(code) is stored (`auth_codes`), redemption is atomic (`used = 0` guard with change-count check), and unknown/spent/expired codes answer an indistinguishable `401`. The callback's CSRF gate (nonce mirrored in state and a callback-scoped httpOnly cookie, compared constant-time) is enforced for app and web alike. Legacy installed APKs still forward an old `?token=<30-day JWT>`; that dual-read is removed no earlier than 2026-12-01, which is why deploys must take server-before-APK order ([DEPLOYMENT.md §11](DEPLOYMENT.md)).
 
-**Rate limiting.** In-route sliding-window throttles (`services/rateLimit.ts`), deliberately *not* global middleware: `login` and `token-login` 10/min per IP, `auth/device` 20/min per IP, `ai/*` 10/min per user per endpoint. 429 responses carry `Retry-After`; state is a bounded in-process Map (single-process deployment assumption). The IP is the first `X-Forwarded-For` hop — advisory abuse throttle only, never an authorization signal.
+**Session durability (why a login survives).** The web session JWT is absolute — 7 days from the moment the OAuth login minted it, and nothing could extend it — so an app opened daily still hit a sign-in prompt on day 8. `/api/auth/renew` rotates a live credential into a fresh one, which keeps the *security* lifetime bounded (a stolen token is still good for at most 7 days, and dies on logout) while making the *practical* lifetime "7 days since last open". The client side is deliberately conservative about when it asks and what it believes: `mobile/src/offline/authBridge.ts` renews at boot only inside the last 3 days of the stored `exp`, and again on `resume` for an app parked in memory, and it drops the stored bearer **only** on an explicit `401`/`403`. An unreachable server, a timeout or a malformed answer keeps the session — a network blip must never look like a logout, which is exactly how the old "logged in user is always logged out" report behaved once any single call failed.
+
+**Rate limiting.** In-route sliding-window throttles (`services/rateLimit.ts`), deliberately *not* global middleware: `login` and `token-login` 10/min per IP, `auth/renew` 6/min per IP (every accepted renewal writes a revocation row, so a renew loop must not be able to grow the table), `auth/device` 20/min per IP, `ai/*` 10/min per user per endpoint. 429 responses carry `Retry-After`; state is a bounded in-process Map (single-process deployment assumption). The IP is the first `X-Forwarded-For` hop — advisory abuse throttle only, never an authorization signal.
 
 **Device tokens.** SHA-256 at rest, rotation on use, reuse detection, device binding. Rotated rows are kept with `revoked_at` set rather than deleted — a replayed token has to remain distinguishable from a token never seen before, or the theft signal is lost.
 

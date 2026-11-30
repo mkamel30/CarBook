@@ -3,6 +3,7 @@
 // export* handlers and injected into the build* helpers, so it never lands in
 // the initial bundle. This is a type-only import (erased at build).
 import type { WorkBook } from 'xlsx';
+import { XLSX_MIME } from '@/services/fileSaver';
 
 /**
  * Helper to compute column widths for auto-sizing Excel columns
@@ -348,34 +349,57 @@ export function buildFuelWorkbook(
 
 /**
  * Trigger browser file downloads
+ *
+ * `deliver` is optional and only passed by the mobile tabs: on Android a blob
+ * download click is dropped by the WebView, so the bytes go to the native
+ * document picker instead. Without it the web path below is unchanged.
  */
+export type WorkbookDeliver = (blob: Blob, fileName: string) => unknown;
+
+async function emitWorkbook(
+  xlsx: typeof import('xlsx'),
+  wb: WorkBook,
+  filename: string,
+  deliver?: WorkbookDeliver,
+) {
+  if (!deliver) {
+    xlsx.writeFile(wb, filename);
+    return;
+  }
+  const buffer = xlsx.write(wb, { bookType: 'xlsx', type: 'array' });
+  await deliver(new Blob([buffer as ArrayBuffer], { type: XLSX_MIME }), filename);
+}
+
 export async function exportVehicleDossierToExcel(
   vehicle: any,
   maintenanceLogs: any[],
   fuelLogs: any[],
-  lang: string = 'ar'
+  lang: string = 'ar',
+  deliver?: WorkbookDeliver
 ) {
   const xlsx = await import('xlsx');
   const { wb, filename } = buildVehicleDossierWorkbook(xlsx, vehicle, maintenanceLogs, fuelLogs, lang);
-  xlsx.writeFile(wb, filename);
+  await emitWorkbook(xlsx, wb, filename, deliver);
 }
 
 export async function exportMaintenanceToExcel(
   vehicle: any,
   maintenanceLogs: any[],
-  lang: string = 'ar'
+  lang: string = 'ar',
+  deliver?: WorkbookDeliver
 ) {
   const xlsx = await import('xlsx');
   const { wb, filename } = buildMaintenanceWorkbook(xlsx, vehicle, maintenanceLogs, lang);
-  xlsx.writeFile(wb, filename);
+  await emitWorkbook(xlsx, wb, filename, deliver);
 }
 
 export async function exportFuelToExcel(
   vehicle: any,
   fuelLogs: any[],
-  lang: string = 'ar'
+  lang: string = 'ar',
+  deliver?: WorkbookDeliver
 ) {
   const xlsx = await import('xlsx');
   const { wb, filename } = buildFuelWorkbook(xlsx, vehicle, fuelLogs, lang);
-  xlsx.writeFile(wb, filename);
+  await emitWorkbook(xlsx, wb, filename, deliver);
 }

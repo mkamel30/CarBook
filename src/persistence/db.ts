@@ -209,15 +209,25 @@ export async function getDatabase(dbFilePath?: string) {
   // Server-side revocation list for web session JWTs (T6). Only tokens minted
   // with a `jti` claim can appear here; verifySessionToken consults it only
   // when a jti is present, so legacy jti-less tokens keep verifying normally.
-  // `exp` mirrors the revoked token's own expiry so old rows can be GC'd once
-  // the revocation can no longer matter.
+  // The list is a SCHEDULED refusal, not a presence flag: `exp` mirrors the
+  // revoked token's own expiry (so old rows can be GC'd once they can no longer
+  // matter) and `deny_from` is the epoch second from which the jti is refused.
+  // Logout uses 0 — dead at once — while a session rotation defers it by the
+  // renewal grace, so requests already in flight with the replaced credential
+  // still land.
   try {
     await client.execute(`CREATE TABLE IF NOT EXISTS revocations (
       jti TEXT PRIMARY KEY,
-      exp INTEGER NOT NULL
+      exp INTEGER NOT NULL,
+      deny_from INTEGER NOT NULL DEFAULT 0
     );`);
   } catch (e) {
     // Table already exists
+  }
+  try {
+    await client.execute('ALTER TABLE revocations ADD COLUMN deny_from INTEGER NOT NULL DEFAULT 0;');
+  } catch (e) {
+    // Column already exists (fresh database)
   }
   try {
     await client.execute('CREATE INDEX IF NOT EXISTS idx_revocations_exp ON revocations(exp);');

@@ -11,6 +11,7 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         // App-local plugins must be registered before the bridge is built.
         registerPlugin(ApkUpdater.class);
+        registerPlugin(FileSaver.class);
         // Applies postSplashScreenTheme once the branded splash dismisses.
         SplashScreen.installSplashScreen(this);
         super.onCreate(savedInstanceState);

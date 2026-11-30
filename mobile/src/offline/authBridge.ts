@@ -58,13 +58,14 @@ export type HandoffOutcome =
   /** Nothing to do: no code in the URL and no stored bearer — still a guest. */
   | { kind: 'guest' }
   /** A stored bearer is still valid; no link needed (restart, already linked). */
-  | { kind: 'restored'; bearer: AccountBearer }
+  | { kind: 'restored'; bearer: AccountBearer; renewed?: boolean }
   /**
    * The bearer is live and the device session is bound to that account.
    * `linkedNow` is true only when THIS run performed the hand-off, which is also
-   * the only moment a full re-pull is required.
+   * the only moment a full re-pull is required. `renewed` reports that the
+   * sliding renewal rotated the credential during this boot.
    */
-  | { kind: 'linked'; bearer: AccountBearer; session: StoredSession; linkedNow: boolean }
+  | { kind: 'linked'; bearer: AccountBearer; session: StoredSession; linkedNow: boolean; renewed?: boolean }
   /** Explicit failure with the stage that produced it — the UI must surface this. */
   | { kind: 'failed'; stage: HandoffFailureStage; reason: string; bearerDropped: boolean };
 
@@ -285,6 +286,103 @@ export function createBearerFetch(baseFetch: typeof fetch, opts: BearerFetchOpti
 }
 
 // ---------------------------------------------------------------------------
+// Sliding renewal: what makes the login survive real use
+// ---------------------------------------------------------------------------
+
+/**
+ * Renew once the stored credential is inside this window. A phone opened at least
+ * every three days therefore never sees an expiry, while a rare open still costs
+ * exactly one extra round trip. Only one renewal is in flight per boot.
+ */
+export const RENEW_WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
+
+export interface RenewOptions {
+  baseUrl: string;
+  bearer: AccountBearer;
+  fetchImpl?: typeof fetch;
+  /** Bounded wait (rule 8), shared with the code exchange. */
+  timeoutMs?: number;
+}
+
+export type RenewResult =
+  /** A fresh credential the caller must persist and use. */
+  | { kind: 'renewed'; bearer: AccountBearer }
+  /** The server refused THIS credential (401/403): it is dead, sign in again. */
+  | { kind: 'rejected' }
+  /**
+   * No answer: no server configured, offline, timeout, or a body we could not
+   * read. This is deliberately NOT a logout — one unreachable API used to be
+   * indistinguishable from a revoked session here, and it was costing sign-ins.
+   */
+  | { kind: 'unavailable' };
+
+/** Should this credential be rotated now? */
+export function shouldRenewBearer(
+  bearer: AccountBearer | null | undefined,
+  windowMs = RENEW_WINDOW_MS,
+  now = Date.now(),
+): boolean {
+  if (!bearer || !bearer.token) return false;
+  // An unreadable exp (0) means we cannot tell how old the credential is, and the
+  // local expiry check never fires for it — so ask the server to rotate it.
+  if (bearer.expiresAt === 0) return true;
+  return bearer.expiresAt - now < windowMs;
+}
+
+/**
+ * POST the current bearer to /api/auth/renew and shape the answer into an
+ * AccountBearer. The token travels only in the Authorization header of a bodyless
+ * JSON POST (never a URL), and nothing here logs it (AGENTS rule 5).
+ */
+export async function renewBearer(opts: RenewOptions): Promise<RenewResult> {
+  const base = (opts.baseUrl || '').replace(/\/$/, '');
+  if (!base) return { kind: 'unavailable' };
+
+  const doFetch = opts.fetchImpl ?? fetch;
+  const controller = typeof AbortController === 'function' ? new AbortController() : undefined;
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_HANDOFF_TIMEOUT_MS;
+  const timer = controller
+    ? setTimeout(() => controller.abort(), Math.max(1, timeoutMs))
+    : undefined;
+
+  let res: Response;
+  try {
+    res = await doFetch(`${base}/api/auth/renew`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${opts.bearer.token}`,
+      },
+      body: '{}',
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+  } catch {
+    return { kind: 'unavailable' };
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+
+  if (res.status === 401 || res.status === 403) return { kind: 'rejected' };
+
+  const json = await res.json().catch(() => null);
+  const token = typeof json?.token === 'string' ? json.token : '';
+  if (!res.ok || !token) return { kind: 'unavailable' };
+
+  const user = json.user ?? {};
+  return {
+    kind: 'renewed',
+    bearer: {
+      token,
+      userId: String(user.id ?? opts.bearer.userId),
+      email: String(user.email ?? opts.bearer.email ?? ''),
+      name: String(user.name ?? opts.bearer.name ?? ''),
+      picture: user.picture ?? opts.bearer.picture ?? null,
+      expiresAt: decodeTokenExpiryMs(token),
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
 // The boot-time handoff state machine
 // ---------------------------------------------------------------------------
 
@@ -339,7 +437,7 @@ export async function runAccountHandoff(deps: HandoffDeps): Promise<HandoffOutco
     }
   }
 
-  const bearer = await deps.bearerStore.load();
+  let bearer = await deps.bearerStore.load();
   if (!bearer) return { kind: 'guest' };
 
   if (isBearerExpired(bearer)) {
@@ -347,12 +445,40 @@ export async function runAccountHandoff(deps: HandoffDeps): Promise<HandoffOutco
     return { kind: 'failed', stage: 'exchange', reason: 'session_expired', bearerDropped: true };
   }
 
+  // Sliding renewal (T6 durability): the durable JWT is absolute, so without a
+  // rotation step an app that signs in on Monday is a guest again before the
+  // next Monday no matter how often it was opened. Renew near the end of life and
+  // store the fresh credential BEFORE anything else uses it — an old token denied
+  // by the 60-second grace window must not be re-saved over the new one.
+  let renewed = false;
+  if (shouldRenewBearer(bearer)) {
+    const outcome = await renewBearer({
+      baseUrl: deps.baseUrl,
+      bearer,
+      fetchImpl: deps.fetchImpl,
+      timeoutMs: deps.timeoutMs,
+    });
+    if (outcome.kind === 'renewed') {
+      await deps.bearerStore.save(outcome.bearer);
+      bearer = outcome.bearer;
+      renewed = true;
+    } else if (outcome.kind === 'rejected') {
+      // 401/403 is a definite "this credential is dead": drop it so the app stops
+      // pretending to be signed in. Anything else (offline, timeout, garbage
+      // body) keeps the bearer — an unreachable server is not a logout.
+      await deps.bearerStore.clear();
+      return { kind: 'failed', stage: 'exchange', reason: 'renew_rejected', bearerDropped: true };
+    }
+  }
+
   // Is the device already bound to THIS account? The linked session is non-guest
   // and carries the same user id as the bearer; anything else needs the hand-off.
   const session = await deps.sessionStore.load();
   const alreadyLinked = !!session && !session.guest && session.userId === bearer.userId;
   if (alreadyLinked && session) {
-    return code ? { kind: 'linked', bearer, session, linkedNow: false } : { kind: 'restored', bearer };
+    return code
+      ? { kind: 'linked', bearer, session, linkedNow: false, renewed }
+      : { kind: 'restored', bearer, renewed };
   }
 
   if (!deps.baseUrl) {
@@ -368,7 +494,7 @@ export async function runAccountHandoff(deps: HandoffDeps): Promise<HandoffOutco
       { baseUrl: deps.baseUrl, fetchImpl: deps.fetchImpl },
     );
     if (deps.onLinked) await deps.onLinked(bearer);
-    return { kind: 'linked', bearer, session: issued, linkedNow: true };
+    return { kind: 'linked', bearer, session: issued, linkedNow: true, renewed };
   } catch (err) {
     const rejected = err instanceof SessionAuthError && err.status === 401;
     if (rejected) {

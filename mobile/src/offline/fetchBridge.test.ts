@@ -226,14 +226,14 @@ describe('offline fetch bridge: network passthrough', () => {
     await remote('/api/ai/manual', { method: 'POST', body: '{}' });
     await remote('/api/ai/extract', { method: 'POST', body: '{}' });
     await remote('/api/app-version');
-    await remote('/icons/icon.svg');
+    await remote('/logo.png');
 
     expect(forwarded).toEqual([
       'https://srv.test/api/auth/me',
       'https://srv.test/api/ai/manual',
       'https://srv.test/api/ai/extract',
       'https://srv.test/api/app-version',
-      '/icons/icon.svg',
+      '/logo.png',
     ]);
 
     // A locally-served endpoint must NOT be forwarded.

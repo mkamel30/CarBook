@@ -1,5 +1,7 @@
 <div align="center" dir="rtl">
 
+<img src="public/logo-brand.png" alt="شعار CarBook" width="340" />
+
 # CarBook
 
 ### دفتر الخدمة الذي تستحقه سيارتك فعلاً

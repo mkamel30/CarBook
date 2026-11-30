@@ -7,7 +7,10 @@ import {
   isBearerExpired,
   isServerApiUrl,
   parseAuthCode,
+  renewBearer,
+  RENEW_WINDOW_MS,
   runAccountHandoff,
+  shouldRenewBearer,
   type AccountBearer,
   type BearerStore,
   type HandoffOutcome,
@@ -567,5 +570,219 @@ describe('runAccountHandoff (boot state machine)', () => {
     });
     expect(outcome.kind).toBe('linked');
     expect(deviceIdStore.value).toMatch(/^[0-9a-f-]{36}$/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Sliding renewal — the fix for "the app logs me out every few days"
+// ---------------------------------------------------------------------------
+
+describe('shouldRenewBearer', () => {
+  it('leaves a fresh credential alone and rotates one nearing its end', () => {
+    const now = Date.now();
+    expect(shouldRenewBearer({ ...BEARER, expiresAt: now + 7 * DAY }, RENEW_WINDOW_MS, now)).toBe(false);
+    expect(shouldRenewBearer({ ...BEARER, expiresAt: now + RENEW_WINDOW_MS + 1 }, RENEW_WINDOW_MS, now)).toBe(false);
+    expect(shouldRenewBearer({ ...BEARER, expiresAt: now + RENEW_WINDOW_MS - 1000 }, RENEW_WINDOW_MS, now)).toBe(true);
+    expect(shouldRenewBearer({ ...BEARER, expiresAt: now + 1000 }, RENEW_WINDOW_MS, now)).toBe(true);
+  });
+
+  it('asks the server about a credential whose exp it cannot read locally', () => {
+    // expiresAt 0 also means isBearerExpired never fires, so renewal is the only
+    // way an old/stored token gets replaced instead of dying silently.
+    expect(shouldRenewBearer({ ...BEARER, expiresAt: 0 })).toBe(true);
+  });
+
+  it('never fires for a missing bearer or an empty token', () => {
+    expect(shouldRenewBearer(null)).toBe(false);
+    expect(shouldRenewBearer(undefined)).toBe(false);
+    expect(shouldRenewBearer({ ...BEARER, token: '' })).toBe(false);
+  });
+});
+
+describe('renewBearer (POST /api/auth/renew)', () => {
+  it('sends the current token as a bearer header and never in the URL', async () => {
+    const fresh = jwt(Date.now() + 7 * DAY);
+    const { fetch, calls } = fakeFetch({
+      'POST /api/auth/renew': (req) => {
+        expect(req.headers.authorization).toBe(`Bearer ${BEARER.token}`);
+        return jsonResponse({
+          success: true,
+          token: fresh,
+          expiresAt: Date.now() + 7 * DAY,
+          user: { id: 'acct-1', email: 'a@example.com', name: 'A', picture: null },
+        });
+      },
+    });
+
+    const out = await renewBearer({ baseUrl: SERVER, bearer: BEARER, fetchImpl: fetch });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe(`${SERVER}/api/auth/renew`);
+    expect(calls[0].url).not.toContain(BEARER.token);
+    expect(out.kind).toBe('renewed');
+    const bearer = (out as Extract<Awaited<ReturnType<typeof renewBearer>>, { kind: 'renewed' }>).bearer;
+    expect(bearer.token).toBe(fresh);
+    expect(bearer.userId).toBe('acct-1');
+    // Expiry comes from the new JWT itself, not from whatever the server echoed.
+    expect(bearer.expiresAt).toBeGreaterThan(Date.now() + 6 * DAY);
+  });
+
+  it('keeps the previous identity fields when the server omits them', async () => {
+    const fresh = jwt(Date.now() + 7 * DAY);
+    const { fetch } = fakeFetch({ 'POST /api/auth/renew': () => jsonResponse({ success: true, token: fresh }) });
+    const out = await renewBearer({ baseUrl: SERVER, bearer: BEARER, fetchImpl: fetch });
+    expect(out.kind).toBe('renewed');
+    const bearer = (out as { bearer: AccountBearer }).bearer;
+    expect(bearer.email).toBe('a@example.com');
+    expect(bearer.name).toBe('A');
+    expect(bearer.picture).toBeNull();
+  });
+
+  it('treats 401 and 403 as a definite refusal of this credential', async () => {
+    for (const status of [401, 403]) {
+      const { fetch } = fakeFetch({
+        'POST /api/auth/renew': () => jsonResponse({ success: false, error: 'not_renewable' }, status),
+      });
+      expect((await renewBearer({ baseUrl: SERVER, bearer: BEARER, fetchImpl: fetch })).kind).toBe('rejected');
+    }
+  });
+
+  it('treats a dead network, a hung request, a 500 or a tokenless body as unavailable — never a logout', async () => {
+    const dying = (async () => {
+      throw new Error('Failed to fetch');
+    }) as unknown as typeof fetch;
+    expect((await renewBearer({ baseUrl: SERVER, bearer: BEARER, fetchImpl: dying })).kind).toBe('unavailable');
+
+    const hanging = ((input: RequestInfo | URL, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+      })) as unknown as typeof fetch;
+    expect((await renewBearer({ baseUrl: SERVER, bearer: BEARER, fetchImpl: hanging, timeoutMs: 5 })).kind)
+      .toBe('unavailable');
+
+    const noToken = fakeFetch({ 'POST /api/auth/renew': () => jsonResponse({ success: true }) });
+    expect((await renewBearer({ baseUrl: SERVER, bearer: BEARER, fetchImpl: noToken.fetch })).kind).toBe('unavailable');
+
+    const serverError = fakeFetch({ 'POST /api/auth/renew': () => jsonResponse({ success: false, error: 'boom' }, 500) });
+    expect((await renewBearer({ baseUrl: SERVER, bearer: BEARER, fetchImpl: serverError.fetch })).kind).toBe('unavailable');
+  });
+
+  it('does not touch the network when no server origin is configured', async () => {
+    const { fetch, calls } = fakeFetch({});
+    expect((await renewBearer({ baseUrl: '', bearer: BEARER, fetchImpl: fetch })).kind).toBe('unavailable');
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe('runAccountHandoff renewal step', () => {
+  const issued = (userId: string, guest: boolean): StoredSession => ({
+    accessToken: 'device-access',
+    refreshToken: 'device-refresh',
+    userId,
+    guest,
+    expiresAt: Date.now() + 14 * 60 * 1000,
+  });
+  const linkRoute = () =>
+    jsonResponse({
+      success: true,
+      data: { accessToken: 'a', refreshToken: 'r', sessionId: 's', user: { id: 'acct-1', email: 'a@example.com', name: 'A', picture: null } },
+    });
+
+  it('rotates a near-expiry bearer before anything else uses it', async () => {
+    const renewedToken = jwt(Date.now() + 7 * DAY);
+    const bearerStore = memoryBearerStore({ ...BEARER, token: jwt(Date.now() + 2 * DAY), expiresAt: Date.now() + 2 * DAY });
+    const { fetch, calls } = fakeFetch({
+      'POST /api/auth/renew': () => jsonResponse({ success: true, token: renewedToken, user: { id: 'acct-1' } }),
+    });
+
+    const outcome = await runAccountHandoff({
+      search: '',
+      baseUrl: SERVER,
+      bearerStore,
+      sessionStore: memorySessionStore(issued('acct-1', false)),
+      deviceIdStore: memoryDeviceIdStore(),
+      fetchImpl: fetch,
+    });
+    expect(outcome).toMatchObject({ kind: 'restored', renewed: true });
+    expect(bearerStore.value?.token).toBe(renewedToken);
+    expect(calls.map((c) => c.url)).toEqual([`${SERVER}/api/auth/renew`]);
+  });
+
+  it('binds the device with the FRESH credential when a link is still outstanding', async () => {
+    const renewedToken = jwt(Date.now() + 7 * DAY);
+    const bearerStore = memoryBearerStore({ ...BEARER, token: jwt(Date.now() + 2 * DAY), expiresAt: Date.now() + 2 * DAY });
+    const { fetch, calls } = fakeFetch({
+      'POST /api/auth/renew': () => jsonResponse({ success: true, token: renewedToken, user: { id: 'acct-1' } }),
+      'PUT /api/auth/device': (req) => {
+        expect(req.headers.authorization).toBe(`Bearer ${renewedToken}`);
+        return linkRoute();
+      },
+    });
+
+    const outcome = await runAccountHandoff({
+      search: '',
+      baseUrl: SERVER,
+      bearerStore,
+      sessionStore: memorySessionStore(issued('guest:device-1', true)),
+      deviceIdStore: memoryDeviceIdStore(),
+      fetchImpl: fetch,
+    });
+    expect(outcome).toMatchObject({ kind: 'linked', linkedNow: true, renewed: true });
+    expect((outcome as { bearer: AccountBearer }).bearer.token).toBe(renewedToken);
+    // Renewal first, then the link — the order is what keeps the link authenticating.
+    expect(calls.map((c) => new URL(c.url).pathname)).toEqual(['/api/auth/renew', '/api/auth/device']);
+  });
+
+  it('a 401 refusal drops the bearer and stops before the link (no half-login)', async () => {
+    const bearerStore = memoryBearerStore({ ...BEARER, token: jwt(Date.now() + 2 * DAY), expiresAt: Date.now() + 2 * DAY });
+    const sessionStore = memorySessionStore(issued('guest:device-1', true));
+    const { fetch, calls } = fakeFetch({
+      'POST /api/auth/renew': () => jsonResponse({ success: false, error: 'not_renewable' }, 401),
+    });
+
+    const outcome = await runAccountHandoff({
+      search: '',
+      baseUrl: SERVER,
+      bearerStore,
+      sessionStore,
+      deviceIdStore: memoryDeviceIdStore(),
+      fetchImpl: fetch,
+    });
+    expect(outcome).toMatchObject({ kind: 'failed', stage: 'exchange', reason: 'renew_rejected', bearerDropped: true });
+    expect(bearerStore.value).toBeNull();
+    expect(calls.some((c) => new URL(c.url).pathname === '/api/auth/device')).toBe(false);
+  });
+
+  it('an unreachable server keeps the stored session: a failed renewal is not a logout', async () => {
+    const nearExpiry = { ...BEARER, token: jwt(Date.now() + 2 * DAY), expiresAt: Date.now() + 2 * DAY };
+    const bearerStore = memoryBearerStore(nearExpiry);
+    const dying = (async () => {
+      throw new Error('Failed to fetch');
+    }) as unknown as typeof fetch;
+
+    const outcome = await runAccountHandoff({
+      search: '',
+      baseUrl: SERVER,
+      bearerStore,
+      sessionStore: memorySessionStore(issued('acct-1', false)),
+      deviceIdStore: memoryDeviceIdStore(),
+      fetchImpl: dying,
+    });
+    expect(outcome).toMatchObject({ kind: 'restored', renewed: false });
+    expect(bearerStore.value?.token).toBe(nearExpiry.token);
+  });
+
+  it('skips the renewal round trip entirely for a fresh bearer', async () => {
+    const bearerStore = memoryBearerStore(BEARER);
+    const { fetch, calls } = fakeFetch({});
+    const outcome = await runAccountHandoff({
+      search: '',
+      baseUrl: SERVER,
+      bearerStore,
+      sessionStore: memorySessionStore(issued('acct-1', false)),
+      deviceIdStore: memoryDeviceIdStore(),
+      fetchImpl: fetch,
+    });
+    expect(outcome).toMatchObject({ kind: 'restored', renewed: false });
+    expect(calls).toHaveLength(0);
   });
 });

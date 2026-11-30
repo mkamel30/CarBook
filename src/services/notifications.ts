@@ -124,8 +124,8 @@ export function sendLocalNotification(title: string, options?: NotificationOptio
 
   try {
     const notif = new Notification(title, {
-      icon: '/favicon.ico',
-      badge: '/favicon.ico',
+      icon: '/icons/icon-192.png',
+      badge: '/icons/icon-192.png',
       vibrate: [200, 100, 200],
       ...options,
     } as any);

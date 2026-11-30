@@ -10,6 +10,7 @@ import {
 import { useTranslation } from '@/i18n/context';
 import { formatDate, localeFor, localizedField } from '@/i18n/util';
 import { exportVehicleDossierToExcel } from '@/services/exportExcel';
+import { useFileSaver } from '@/hooks/useFileSaver';
 
 export interface ReportsTabProps {
   selectedVehicle: any;
@@ -29,6 +30,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
   onFetchManual,
 }) => {
   const { t, lang, dir } = useTranslation();
+  const saver = useFileSaver();
 
   const rawSpecs = selectedVehicle?.specs || reportData?.vehicle?.specs;
   let specs: any = {};
@@ -74,7 +76,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
         </div>
         <div className="flex items-center gap-2">
           <button
-            onClick={() => { void exportVehicleDossierToExcel(selectedVehicle, maintenanceLogs, fuelLogs, lang); }}
+            onClick={() => { void exportVehicleDossierToExcel(selectedVehicle, maintenanceLogs, fuelLogs, lang, saver.deliverWorkbook); }}
             className="bg-slate-900 hover:bg-slate-800 text-emerald-400 hover:text-emerald-300 border border-slate-800 hover:border-emerald-500/50 px-3.5 py-1.5 rounded text-xs font-bold flex items-center gap-1.5 transition"
           >
             <FileSpreadsheet className="w-3.5 h-3.5" /> {t('rep_btn_excel')}
@@ -93,6 +95,8 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
         {/* Official Document Header */}
         <div className="border-b-2 border-slate-800 pb-5 flex justify-between items-start">
           <div className="space-y-1">
+            {/* Letterhead plate: opaque navy art, so it survives the white print sheet. */}
+            <img src="/logo-brand.png" alt="CarBook" className="h-10 w-auto mb-1.5" />
             <div className="flex items-center gap-2">
               <span className="text-base font-extrabold tracking-wider text-amber-500 print:text-amber-800 uppercase">
                 CarBook Dossier

@@ -10,6 +10,7 @@ import { App } from '@capacitor/app';
 import { CURRENT_CLIENT_VERSION, resolveInstalledVersion, semverToVersionCode } from '@/services/version';
 import { verifyApkIntegrity } from '@/services/apkIntegrity';
 import { useApkInstaller } from '@/hooks/useApkInstaller';
+import { useFileSaver } from '@/hooks/useFileSaver';
 import { percentOf, progressKeyFor } from '@/services/apkUpdater';
 import {
   checkNotificationSupport,
@@ -58,6 +59,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
 }) => {
   const { t, lang, setLang, languages } = useTranslation();
   const { theme, setTheme, themes } = useTheme();
+  const saver = useFileSaver();
   const [notifStatus, setNotifStatus] = useState<NotificationStatus>({
     supported: false,
     permission: 'default',
@@ -118,17 +120,23 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   const handleExportBackup = async () => {
     setBackupBusy('export');
     setBackupError('');
+    setBackupMsg('');
     try {
       const res = await fetch('/api/backup');
       if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || `HTTP ${res.status}`);
       const stamp = new Date().toISOString().slice(0, 10);
       const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `carbook-backup-${stamp}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
+      const fileName = `carbook-backup-${stamp}.json`;
+      // Android drops <a download> clicks (no WebView DownloadListener), so on the
+      // phone this goes through the native document picker instead.
+      const report = await saver.save({ blob, fileName, mimeType: 'application/json' });
+      if (report.outcome === 'failed') {
+        setBackupError(report.message || t('set_backup_save_failed'));
+      } else if (report.outcome === 'cancelled') {
+        setBackupMsg(t('set_backup_cancelled'));
+      } else {
+        setBackupMsg(t('set_backup_saved', { name: report.displayName || fileName }));
+      }
     } catch (e: any) {
       setBackupError(e.message);
     } finally {

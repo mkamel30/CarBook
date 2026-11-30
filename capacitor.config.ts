@@ -18,7 +18,7 @@ const config: CapacitorConfig = {
     androidScheme: 'https',
   },
   android: {
-    backgroundColor: '#090d16',
+    backgroundColor: '#121d2f',
     // Everything loads from the local https://localhost scheme; no http asset.
     allowMixedContent: false,
   },

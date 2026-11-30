@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { StorageRepository } from '@/persistence/repository';
-import { signSessionToken, verifySessionToken, WEB_SESSION_TTL_DAYS } from '@/services/auth';
+import { isSecureChannel, signSessionToken, verifySessionToken, WEB_SESSION_TTL_DAYS } from '@/services/auth';
 import { isGuestUserId, redeemOneTimeCode } from '@/services/deviceAuth';
 import { buildRateLimitResponse, getClientIp, tokenLoginLimiter } from '@/services/rateLimit';
 import { mobilePreflight, withMobileCors } from '@/services/mobileCors';
@@ -38,28 +38,6 @@ async function redeem(code: string | null | undefined): Promise<Redeemed> {
   if (isGuestUserId(account.id)) return { ok: false, reason: 'guest_account' };
 
   return { ok: true, account };
-}
-
-/** Hosts that can legitimately serve plaintext: loopback dev/test only. */
-const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
-
-/**
- * True when the durable bearer may be handed out at all.
- *
- * A 7-day session JWT in a JSON body is only worth less than a cookie if it
- * travels over an encrypted channel: on plain HTTP any on-path reader captures
- * it and the revocation work is moot. So refuse cleartext for every real host,
- * and allow it solely on loopback where the "network" is this machine (dev
- * server, vitest). `x-forwarded-proto` is what the TLS terminator (Caddy/nginx)
- * reports for the client-visible scheme.
- */
-function isSecureChannel(req: NextRequest): boolean {
-  const { protocol, hostname } = new URL(req.url);
-  const forwarded = req.headers.get('x-forwarded-proto');
-  const scheme = (forwarded ? forwarded.split(',')[0].trim() : protocol.replace(/:$/, ''))
-    .toLowerCase();
-  if (scheme === 'https') return true;
-  return LOOPBACK_HOSTS.has(hostname);
 }
 
 async function GETHandler(req: NextRequest) {

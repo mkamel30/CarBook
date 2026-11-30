@@ -3,6 +3,7 @@ import { PlusCircle, FileSpreadsheet, Edit2, Trash2 } from 'lucide-react';
 import { useTranslation } from '@/i18n/context';
 import { formatDate } from '@/i18n/util';
 import { exportFuelToExcel } from '@/services/exportExcel';
+import { useFileSaver } from '@/hooks/useFileSaver';
 
 export interface FuelTabProps {
   selectedVehicle: any;
@@ -20,6 +21,7 @@ export const FuelTab: React.FC<FuelTabProps> = ({
   onDeleteFuel,
 }) => {
   const { t, lang } = useTranslation();
+  const saver = useFileSaver();
 
   return (
     <div className="space-y-4">
@@ -36,7 +38,7 @@ export const FuelTab: React.FC<FuelTabProps> = ({
         </div>
         <div className="flex items-center gap-2">
           <button
-            onClick={() => { void exportFuelToExcel(selectedVehicle, fuelLogs, lang); }}
+            onClick={() => { void exportFuelToExcel(selectedVehicle, fuelLogs, lang, saver.deliverWorkbook); }}
             className="bg-slate-900 hover:bg-slate-800 text-emerald-400 hover:text-emerald-300 border border-slate-800 hover:border-emerald-500/50 px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition active:scale-95"
             title={t('rep_btn_excel_fuel')}
           >

@@ -26,7 +26,7 @@ Exceptions: `GET /api/auth/me` answers its own shape (`{ authenticated, user }`,
 | `400` | Missing or malformed parameter, failed Zod validation. |
 | `401` | No session, expired/revoked token, or a guest account where a real one is required. |
 | `404` | The record does not exist **or belongs to someone else.** These are deliberately indistinguishable so ids cannot be probed. `403` is never returned for a foreign record. |
-| `429` | Abuse throttle tripped (`Retry-After` header in seconds). Guarded in-route, per limiter instance: `login` and `token-login` 10/min per IP, `auth/device` 20/min per IP, `ai/*` 10/min per user per endpoint (anonymous keyed by IP). Implemented in `src/services/rateLimit.ts`; the IP comes from the first `X-Forwarded-For` hop and is advisory — a throttling budget, never an authorization input. |
+| `429` | Abuse throttle tripped (`Retry-After` header in seconds). Guarded in-route, per limiter instance: `login` and `token-login` 10/min per IP, `auth/renew` 6/min per IP, `auth/device` 20/min per IP, `ai/*` 10/min per user per endpoint (anonymous keyed by IP). Implemented in `src/services/rateLimit.ts`; the IP comes from the first `X-Forwarded-For` hop and is advisory — a throttling budget, never an authorization input. |
 | `500` | Unhandled failure. |
 
 An anonymous `GET` on a collection returns an empty list, not the unassigned legacy rows.
@@ -66,6 +66,15 @@ The one non-envelope data route. Always `200`:
 
 ### `GET /api/auth/logout` · `POST /api/auth/logout`
 Clears the cookie, and — for tokens minted with a `jti` (every token since the 7-day change) — **revokes the session server-side**: the `jti` is added to an in-process cache and persisted in the `revocations` table, which is rehydrated on every server start (`src/instrumentation.ts`), so a logged-out cookie stops working even if the client kept it and a restart cannot resurrect it. Legacy jti-less tokens can only be dropped client-side, exactly as before. `GET` redirects to `/`; `POST` answers `{ "success": true }`. Forged or already-invalid cookies create no revocation rows — the table cannot be grown by spam.
+
+### `POST /api/auth/renew` — sliding session renewal (device + web)
+Rotates a **live** credential into a fresh 7-day one, so the rule on a phone becomes "seven days since you last opened the app" instead of "seven days since you signed in". No OAuth round trip is involved.
+
+- **Sends:** no body. The credential is the `Authorization: Bearer <jwt>` header (bundled APK) or the `carbook_session` cookie (browser). A bearer always wins, and a bearer caller receives **no** `Set-Cookie` — one request cannot repoint a browser session onto another identity.
+- **Returns:** `200 { "success": true, "token": "…", "expiresAt": 1764590400000, "user": { "id", "email", "name", "picture" } }` with `Cache-Control: no-store`. `expiresAt` is the new token's own `exp` in epoch ms, so the client stores it without decoding the JWT. A cookie caller also gets a refreshed `carbook_session` cookie (7 days, `httpOnly`, `SameSite=lax`).
+- **Rotation semantics:** the spent `jti` is written to `revocations` with `deny_from = now + 60` (`RENEW_GRACE_SECONDS`) and `exp = the old token's own expiry`. Requests already in flight with the replaced credential therefore still land — one late `401` used to be enough to wipe the phone's stored session — and the old token stops working a minute later. A logout stays immediate (`deny_from = 0`).
+- **Refused:** expired, guest, already-revoked, pre-T6 jti-less and forged credentials all answer the single shape `401 { "success": false, "error": "not_renewable" }` — renewal is not a way back in. Missing credential: `401 no_credential`. Cleartext on a non-loopback host: `403 insecure_transport` (same rule as `token-login`).
+- `429` past 6 renewals/min per IP: every accepted call writes a revocation row, so a client stuck in a renew loop must not be able to grow the table.
 
 ### `POST /api/auth/device`
 Device session bootstrap. No authentication required.
@@ -523,6 +532,7 @@ No auth. Reports the newest published Android build so the client can show the u
 | `/api/auth/token-login` | GET | none (one-time `?code=`; legacy `?token=` window) · 10/min per IP |
 | `/api/auth/me` | GET | none (reports state) |
 | `/api/auth/logout` | GET, POST | session (revokes `jti`) |
+| `/api/auth/renew` | POST | session (rotates `jti`) · 6/min per IP |
 | `/api/auth/device` | POST, PUT, DELETE | POST: none · PUT/DELETE: signed-in non-guest · 20/min per IP |
 | `/api/vehicles` | GET, POST, PUT, DELETE | session; PUT/DELETE + ownership |
 | `/api/fuel` | GET, POST, PUT, DELETE | session + ownership |

@@ -150,8 +150,19 @@ export function constantTimeEquals(a: string, b: string): boolean {
  * the app runs one Node server (self-host + Capacitor WebView against it), so
  * the process cache is coherent. `exp` is the revoked token's own expiry —
  * past that the token fails verification anyway and the row is garbage.
+ *
+ * `denyFrom` is the epoch second from which the jti starts being refused: 0 for
+ * a logout (dead immediately), `now + RENEW_GRACE_SECONDS` for a rotation, so
+ * requests already in flight with the replaced credential still land.
  */
-const revokedJtis = new Map<string, number>();
+interface RevocationEntry {
+  /** First unix second at which the jti is refused. */
+  denyFrom: number;
+  /** Unix second after which the entry can be forgotten (the token's own exp). */
+  until: number;
+}
+
+const revokedJtis = new Map<string, RevocationEntry>();
 const REVOCATION_CACHE_MAX = 50_000;
 /** Upper bound on how long a revocation row is kept: the longest token life
  *  ever minted (the pre-T6 30-day legacy), so no revoked token can outlive its
@@ -159,11 +170,11 @@ const REVOCATION_CACHE_MAX = 50_000;
  *  without bound. */
 const REVOCATION_RETENTION_SECONDS = 30 * 24 * 60 * 60;
 
-function rememberRevocation(jti: string, expSeconds: number): void {
+function rememberRevocation(jti: string, expSeconds: number, denyFrom = 0): void {
   if (revokedJtis.size >= REVOCATION_CACHE_MAX) {
     const now = Math.floor(Date.now() / 1000);
-    for (const [k, exp] of revokedJtis) {
-      if (exp <= now) revokedJtis.delete(k);
+    for (const [k, entry] of revokedJtis) {
+      if (entry.until <= now) revokedJtis.delete(k);
     }
     // Still full (all entries live): evict the oldest insertion. Reaching this
     // needs 50k logout-revocations inside one token lifetime, so simple FIFO is
@@ -173,15 +184,37 @@ function rememberRevocation(jti: string, expSeconds: number): void {
       if (!oldest.done) revokedJtis.delete(oldest.value);
     }
   }
-  revokedJtis.set(jti, expSeconds);
+  revokedJtis.set(jti, { denyFrom, until: expSeconds });
 }
 
-export async function revokeSessionToken(jti: string, expSeconds: number): Promise<void> {
-  rememberRevocation(jti, expSeconds);
+/**
+ * True while a deny-list entry has taken effect.
+ *
+ * An entry is a scheduled refusal, not a presence flag: `denyFrom <= now < until`
+ * is the window in which the jti is refused. Reading it that way lets a rotated
+ * credential serve its short in-flight grace and then die on its own, with no
+ * timers, while a logout (denyFrom 0) bites immediately.
+ */
+function isRevoked(jti: string, nowSeconds = Math.floor(Date.now() / 1000)): boolean {
+  const entry = revokedJtis.get(jti);
+  if (!entry) return false;
+  if (entry.until <= nowSeconds) {
+    revokedJtis.delete(jti);
+    return false;
+  }
+  return entry.denyFrom <= nowSeconds;
+}
+
+export async function revokeSessionToken(
+  jti: string,
+  expSeconds: number,
+  denyFrom = 0,
+): Promise<void> {
+  rememberRevocation(jti, expSeconds, denyFrom);
   const { client } = await getDatabase();
   await client.execute({
-    sql: 'INSERT OR REPLACE INTO revocations (jti, exp) VALUES (?, ?)',
-    args: [jti, expSeconds],
+    sql: 'INSERT OR REPLACE INTO revocations (jti, exp, deny_from) VALUES (?, ?, ?)',
+    args: [jti, expSeconds, denyFrom],
   });
 }
 
@@ -232,9 +265,12 @@ export async function loadRevocations(opts?: { dbPath?: string }): Promise<numbe
   } catch {
     // GC is opportunistic; a failure here must not block hydration.
   }
-  const res = await client.execute({ sql: 'SELECT jti, exp FROM revocations', args: [] });
+  const res = await client.execute({
+    sql: 'SELECT jti, exp, COALESCE(deny_from, 0) AS deny_from FROM revocations',
+    args: [],
+  });
   for (const row of res.rows as any[]) {
-    rememberRevocation(String(row.jti), Number(row.exp));
+    rememberRevocation(String(row.jti), Number(row.exp), Number(row.deny_from ?? 0));
   }
   return res.rows.length;
 }
@@ -245,9 +281,15 @@ export function clearRevocationCache(): void {
 }
 
 /**
- * Verify session JWT token
+ * Verify a session JWT and hand back its payload.
+ *
+ * Every token we mint carries an expiry (see signSessionToken / signAccessToken).
+ * A missing or non-numeric exp would silently mean "never expires", so reject it.
+ * Revocation is additive: only tokens that carry a jti (every token minted since
+ * T6) consult the deny list. Legacy jti-less tokens keep verifying on signature +
+ * exp alone until the dual-read window closes.
  */
-export function verifySessionToken(token: string): AuthSessionUser | null {
+function readVerifiedPayload(token: string): any | null {
   try {
     const parts = token.split('.');
     if (parts.length !== 3) return null;
@@ -257,31 +299,115 @@ export function verifySessionToken(token: string): AuthSessionUser | null {
     if (!constantTimeEquals(signature, hmac(`${encodedHeader}.${encodedPayload}`))) return null;
 
     const payload = JSON.parse(base64UrlDecode(encodedPayload));
-    // Every token we mint carries an expiry (see signSessionToken / signAccessToken).
-    // A missing or non-numeric exp would silently mean "never expires", so reject it.
-    if (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp)) {
-      return null;
-    }
-    if (payload.exp < Math.floor(Date.now() / 1000)) {
-      return null;
-    }
-    // Revocation is additive: only tokens that carry a jti (every token minted
-    // since T6) consult the deny list. Legacy jti-less tokens keep verifying
-    // on signature + exp alone until the dual-read window closes.
-    if (typeof payload.jti === 'string' && payload.jti && revokedJtis.has(payload.jti)) {
-      return null;
-    }
-
-    return {
-      id: payload.id,
-      email: payload.email,
-      name: payload.name,
-      picture: payload.picture || null,
-      ...(payload.guest === true ? { guest: true } : {}),
-    };
+    if (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp)) return null;
+    if (payload.exp < Math.floor(Date.now() / 1000)) return null;
+    if (typeof payload.jti === 'string' && payload.jti && isRevoked(payload.jti)) return null;
+    return payload;
   } catch {
     return null;
   }
+}
+
+/**
+ * Verify session JWT token
+ */
+export function verifySessionToken(token: string): AuthSessionUser | null {
+  const payload = readVerifiedPayload(token);
+  if (!payload) return null;
+
+  return {
+    id: payload.id,
+    email: payload.email,
+    name: payload.name,
+    picture: payload.picture || null,
+    ...(payload.guest === true ? { guest: true } : {}),
+  };
+}
+
+/**
+ * How long a rotated-out credential is still accepted after a renewal.
+ *
+ * A JWT cannot be shortened when it is replaced, so the old one is denied
+ * outright — except that requests already in flight still carry it, and one late
+ * 401 was enough to wipe the whole stored session on the phone. A minute covers
+ * those requests and nothing else.
+ */
+export const RENEW_GRACE_SECONDS = 60;
+
+/** The `Authorization: Bearer <jwt>` value of a request, when it carries one. */
+export function readBearerToken(req: NextRequest): string | null {
+  const bearer = req.headers.get('authorization');
+  if (!bearer?.toLowerCase().startsWith('bearer ')) return null;
+  const token = bearer.slice(7).trim();
+  return token || null;
+}
+
+/** Hosts that can legitimately serve plaintext: loopback dev/test only. */
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+
+/**
+ * True when a durable session JWT may be handed out in a response body at all.
+ *
+ * Over plain HTTP any on-path reader captures the token and the revocation work
+ * is moot, so real hosts must be on https; `x-forwarded-proto` is what the TLS
+ * terminator (Caddy/nginx) reports for the client-visible scheme. Shared by
+ * token-login and renew so the two can never disagree.
+ */
+export function isSecureChannel(req: NextRequest): boolean {
+  const { protocol, hostname } = new URL(req.url);
+  const forwarded = req.headers.get('x-forwarded-proto');
+  const scheme = (forwarded ? forwarded.split(',')[0].trim() : protocol.replace(/:$/, ''))
+    .toLowerCase();
+  if (scheme === 'https') return true;
+  return LOOPBACK_HOSTS.has(hostname);
+}
+
+export interface RenewedSession {
+  token: string;
+  /** Epoch ms of the NEW token's own exp, so the client can store it directly. */
+  expiresAt: number;
+  user: AuthSessionUser;
+}
+
+/**
+ * Rotate a live session credential into a fresh 7-day one.
+ *
+ * This is what makes the phone stay signed in: the durable bearer is absolute,
+ * so without rotation an app that logs in on Monday is a guest again on Monday
+ * night no matter how much it was used. Renewal keeps the blast radius the same
+ * (a stolen token is good for at most WEB_SESSION_TTL_DAYS, and it dies the
+ * moment the owner logs out) while the practical session becomes "seven days
+ * since the last open".
+ *
+ * Refused, by returning null: an expired credential (that is what signing in is
+ * for), a guest/device identity (never entitled to a durable web session), and
+ * a pre-T6 token with no jti, which rotation could not revoke afterwards.
+ */
+export async function renewSessionToken(token: string): Promise<RenewedSession | null> {
+  const payload = readVerifiedPayload(token);
+  if (!payload) return null;
+  if (payload.guest === true) return null;
+  if (typeof payload.jti !== 'string' || !payload.jti) return null;
+
+  const user: AuthSessionUser = {
+    id: payload.id,
+    email: payload.email,
+    name: payload.name,
+    picture: payload.picture || null,
+  };
+  const now = Math.floor(Date.now() / 1000);
+  const next = signSessionToken(user);
+  // The spent credential is scheduled dead rather than killed at once: it stays
+  // acceptable for RENEW_GRACE_SECONDS so requests already in flight with it do
+  // not come back 401 and burn the freshly stored bearer, then it stops working.
+  await revokeSessionToken(
+    payload.jti,
+    Math.min(payload.exp, now + REVOCATION_RETENTION_SECONDS),
+    now + RENEW_GRACE_SECONDS,
+  );
+
+  const renewed = readVerifiedPayload(next);
+  return { token: next, expiresAt: (renewed?.exp ?? 0) * 1000, user };
 }
 
 /**

@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="public/logo-brand.png" alt="CarBook logo" width="340" />
+
 # CarBook
 
 ### The service logbook your car actually deserves

@@ -87,6 +87,13 @@ export interface ModalProps {
   ariaLabel: string;
   /** Classes for the inner sheet/panel (replaces the old duplicated panel wrapper). */
   panelClassName?: string;
+  /**
+   * 'sheet' (default) docks the panel to the bottom edge on phones; 'center'
+   * floats it mid-screen. Centered is what a short, one-field-at-a-time form
+   * wants: the focused input stays clear of the soft keyboard instead of being
+   * pushed off the top of a bottom-docked sheet.
+   */
+  position?: 'sheet' | 'center';
   children: React.ReactNode;
 }
 
@@ -95,7 +102,14 @@ export interface ModalProps {
  * aria-modal="true" and a basic focus trap on open. Used by the AddVehicle,
  * FuelLog and MaintenanceLog sheets.
  */
-export const Modal: React.FC<ModalProps> = ({ isOpen, onClose, ariaLabel, panelClassName = '', children }) => {
+export const Modal: React.FC<ModalProps> = ({
+  isOpen,
+  onClose,
+  ariaLabel,
+  panelClassName = '',
+  position = 'sheet',
+  children,
+}) => {
   const panelRef = useRef<HTMLDivElement>(null);
   useDialogBehaviour(isOpen, panelRef, onClose);
 
@@ -108,10 +122,14 @@ export const Modal: React.FC<ModalProps> = ({ isOpen, onClose, ariaLabel, panelC
 
   if (!isOpen) return null;
 
+  const centered = position === 'center';
+
   return (
     <div
       onMouseDown={onBackdropMouseDown}
-      className="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4 z-50 animate-in fade-in duration-150"
+      className={`fixed inset-0 bg-black/75 backdrop-blur-sm flex justify-center z-50 animate-in fade-in duration-150 ${
+        centered ? 'items-center p-4' : 'items-end sm:items-center sm:p-4'
+      }`}
     >
       <div
         ref={panelRef}
@@ -119,7 +137,9 @@ export const Modal: React.FC<ModalProps> = ({ isOpen, onClose, ariaLabel, panelC
         aria-modal="true"
         aria-label={ariaLabel}
         tabIndex={-1}
-        className={`bg-slate-950 border border-slate-800 rounded-t-3xl sm:rounded-2xl w-full p-5 sm:p-6 space-y-4 max-h-[92vh] sm:max-h-[85vh] overflow-y-auto shadow-2xl outline-none ${panelClassName}`}
+        className={`bg-slate-950 border border-slate-800 w-full p-5 sm:p-6 space-y-4 overflow-y-auto shadow-2xl outline-none max-h-[92vh] sm:max-h-[85vh] ${
+          centered ? 'rounded-2xl' : 'rounded-t-3xl sm:rounded-2xl'
+        } ${panelClassName}`}
       >
         {children}
       </div>

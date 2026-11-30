@@ -18,7 +18,9 @@ import {
 import {
   createBearerFetch,
   isBearerExpired,
+  renewBearer,
   runAccountHandoff,
+  shouldRenewBearer,
   type AccountBearer,
   type BearerStore,
 } from './offline/authBridge';
@@ -193,8 +195,16 @@ async function startWithHandoff(): Promise<void> {
         await boot.syncNow().catch(() => {});
       },
     });
-    if (outcome.kind === 'failed') noteHandoff(outcome);
-    else if (outcome.kind === 'linked' || outcome.kind === 'restored') {
+    if (outcome.kind === 'failed') {
+      // A refused RENEWAL means the stored login is genuinely over — the user
+      // never attempted a sign-in this launch, so "session ended, sign in again"
+      // is the honest note rather than "login failed: renew_rejected".
+      if (outcome.reason === 'renew_rejected') {
+        noteHandoff({ kind: 'unauthorized', reason: outcome.reason, guest: false });
+      } else {
+        noteHandoff(outcome);
+      }
+    } else if (outcome.kind === 'linked' || outcome.kind === 'restored') {
       // The mounted UI already asked /api/auth/me before the bearer existed;
       // tell it to ask again so the signed-in state appears without a reload.
       noteHandoff({ kind: 'signedin' });
@@ -205,6 +215,29 @@ async function startWithHandoff(): Promise<void> {
     if (search) window.history.replaceState(null, '', window.location.pathname + window.location.hash);
   }
   boot.start();
+
+  // Sliding renewal on resume. An app parked in memory for days never re-runs the
+  // boot handoff, and the durable JWT has an absolute `exp` — without this the
+  // login dies mid-session while the user is signed in server-side. Same rule as
+  // at boot: only an explicit 401/403 burns the credential, an offline resume keeps it.
+  const renewOnResume = async () => {
+    const stored = await bearerStore.load();
+    if (!stored || isBearerExpired(stored) || !shouldRenewBearer(stored)) return;
+    const outcome = await renewBearer({
+      baseUrl: SERVER_BASE_URL,
+      bearer: stored,
+      fetchImpl: originalFetch,
+    });
+    if (outcome.kind === 'renewed') {
+      await bearerStore.save(outcome.bearer);
+    } else if (outcome.kind === 'rejected') {
+      await bearerStore.clear();
+      noteHandoff({ kind: 'unauthorized', reason: 'renew_rejected', guest: false });
+    }
+  };
+  if (Capacitor.isNativePlatform()) {
+    void CapacitorApp.addListener('resume', () => { void renewOnResume(); });
+  }
   // Offline maintenance reminders: a periodic local sweep of the device's own
   // schedules through the bridge, delivered by the shared notifications service.
   // No new dependency and no server round-trip (see scheduleAlerts.ts for the
