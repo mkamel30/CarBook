@@ -64,7 +64,7 @@ describe('odometer leads the fuel form', () => {
     const input = block.slice(0, block.indexOf('/>'));
     expect(input).toMatch(/type="number"/);
     expect(input).toMatch(/inputMode="numeric"/);
-    expect(input).toMatch(/text-2xl/);
+    expect(input).toMatch(/text-3xl/);
     // Width is carried by the input, not by a half-width grid cell.
     expect(input).toMatch(/w-full/);
     expect(FUEL_SRC.indexOf('id="fuel-odometer"')).toBeLessThan(FUEL_SRC.indexOf('grid grid-cols-2'));
@@ -74,17 +74,35 @@ describe('odometer leads the fuel form', () => {
     expect(FUEL_SRC).toMatch(/t\('fuel_hint_prev_reading',\s*\{\s*odo:\s*minOdometer\s*\}\)/);
   });
 
-  it('leaves the header Cancel out of the tab ring so open-focus lands on the odometer', () => {
+  it('leaves the header close control out of the tab ring so open-focus lands on the odometer', () => {
     // useDialogBehaviour focuses the FIRST focusable element in the panel; the
-    // header cancel button used to be it, so the keyboard opened with nothing
+    // header close control used to be it, so the keyboard opened with nothing
     // meaningful focused.
-    const header = FUEL_SRC.slice(FUEL_SRC.indexOf('<div className="flex justify-between'), FUEL_SRC.indexOf('<form'));
+    const header = FUEL_SRC.slice(FUEL_SRC.indexOf('<div className="flex items-center justify-between'), FUEL_SRC.indexOf('<form'));
     expect(header).toMatch(/<button\s+tabIndex=\{-1\}\s+onClick=\{onClose\}/);
   });
 
   it('keeps the station-critical fields (liters, total) above the metadata fields', () => {
     expect(FUEL_SRC.indexOf('modal_fuel_full_tank_checkbox')).toBeGreaterThan(FUEL_SRC.indexOf('fuel_th_date'));
-    expect(FUEL_SRC).toMatch(/type="submit"[\s\S]*?w-full sm:w-auto/);
+    expect(FUEL_SRC).toMatch(/type="submit"[\s\S]*?w-full/);
+  });
+});
+
+describe('adjacent fuel fields share the same height', () => {
+  it('reserves matching label space so liters and total inputs line up', () => {
+    const liters = FUEL_SRC.slice(FUEL_SRC.indexOf('id="fuel-liters"'));
+    const total = FUEL_SRC.slice(FUEL_SRC.indexOf('id="fuel-total"'));
+    expect(FUEL_SRC).toMatch(/<div className="flex flex-col rounded-xl border border-amber-500\/30[\s\S]*id="fuel-liters"/);
+    expect(FUEL_SRC).toMatch(/<div className="flex flex-col rounded-xl border border-slate-700[\s\S]*id="fuel-total"/);
+    expect(liters.slice(0, liters.indexOf('/>'))).toMatch(/mt-auto/);
+    expect(total.slice(0, total.indexOf('/>'))).toMatch(/mt-auto/);
+    expect(FUEL_SRC.match(/className="mb-1 block min-h-8 text-xs leading-4 text-slate-300"/g)).toHaveLength(2);
+  });
+
+  it('gives the date, fuel-type and notes controls the same fixed height', () => {
+    for (const id of ['fuel-date', 'fuel-type', 'fuel-notes']) {
+      expect(FUEL_SRC).toMatch(new RegExp(`id="${id}"[\\s\\S]{0,160}className="h-11`));
+    }
   });
 });
 
