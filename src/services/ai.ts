@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { AiTarget } from './aiPool';
-import { OPENAI_COMPATIBLE_ENDPOINTS } from './aiPool';
+import { OPENAI_COMPATIBLE_ENDPOINTS, credentialOf } from './aiPool';
 import { AiAnswerLang, DEFAULT_AI_LANG, DOCTOR_FRAMING } from './aiLang';
 
 export const aiProposalItemSchema = z.object({
@@ -138,7 +138,33 @@ const AI_TIMEOUT_MS = Number(process.env.AI_TIMEOUT_MS) || 30_000;
  * deadline per model instead of the batch path's three long ones.
  */
 const DOCTOR_TIMEOUT_MS = Number(process.env.AI_DOCTOR_TIMEOUT_MS) || 15_000;
-export const DOCTOR_ATTEMPTS = 2;
+
+/**
+ * How many credentials one doctor question may dial. Three is the smallest number that
+ * reaches a second vendor *and* keeps a spare, which is the point of the pool: two was
+ * enough for the old single-provider list, but with the pool ordered by latency both
+ * slots landed on one credential, so a Google outage meant "no answer" while NVIDIA and
+ * OpenRouter were never dialled. `pickFailoverTargets` spreads them across credentials and
+ * `DOCTOR_BUDGET_MS` stops the extra attempt from stacking into a long wait.
+ */
+export const DOCTOR_ATTEMPTS = Number(process.env.AI_DOCTOR_ATTEMPTS) || 3;
+
+/**
+ * One wall-clock ceiling for the whole doctor turn, across every attempt. The per-attempt
+ * deadlines bound a single provider; without this, three attempts of a 45 s stream could
+ * ask the user to wait two and a quarter minutes for an answer the rule engine has had
+ * since second one.
+ */
+export const DOCTOR_BUDGET_MS = Number(process.env.AI_DOCTOR_BUDGET_MS) || 40_000;
+
+/**
+ * Batch-path (manual / schedule lookup) equivalent of the doctor's credential spread.
+ * Each of these calls already retries three times inside one provider, so the batch path
+ * gets fewer credentials and a tighter clock than the doctor: two vendors, then the
+ * heuristic engine the caller falls back to.
+ */
+export const BATCH_ATTEMPTS = Number(process.env.AI_BATCH_PROVIDER_ATTEMPTS) || 2;
+export const BATCH_BUDGET_MS = Number(process.env.AI_BATCH_BUDGET_MS) || 25_000;
 /** Keeps free-tier replies to roughly a page: generation time is linear in it. */
 export const DOCTOR_MAX_TOKENS = Number(process.env.AI_DOCTOR_MAX_TOKENS) || 700;
 
@@ -188,11 +214,10 @@ function dedupeTargets(targets: AiTarget[]): AiTarget[] {
   for (const target of targets) {
     // The pool states the OpenRouter URL explicitly while a config's own list leaves
     // it implicit; both dial the same host, so they must collapse to one attempt.
-    const host =
-      target.customEndpoint && target.customEndpoint !== OPENAI_COMPATIBLE_ENDPOINTS.openrouter
-        ? target.customEndpoint
-        : '';
-    const key = `${target.provider}|${host}|${target.model}`;
+    // Credential identity is part of the key because two keys from one vendor are two
+    // quotas: collapsing `openrouter[1]` and `openrouter[2]` on the same model id would
+    // quietly drop the second key, which is the whole reason it is configured.
+    const key = `${credentialOf(target)}|${target.model}`;
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(target);
@@ -440,12 +465,32 @@ function isOpenRouterHost(config: AILookupConfig): boolean {
   );
 }
 
+/**
+ * OpenRouter attributes traffic from these two headers. The referer used to be the
+ * hardcoded dev-server origin, which told OpenRouter that production traffic came from
+ * someone's laptop; `APP_ORIGIN` is the same canonical origin the login redirect trusts.
+ * Anything that is not a bare https URL is dropped rather than forwarded, so a
+ * credential-bearing or internal hostname never reaches a third party.
+ */
+function attributionReferer(): string {
+  const raw = (process.env.APP_ORIGIN || '').trim();
+  try {
+    const url = new URL(raw);
+    if (url.protocol === 'https:' && !url.username && !url.password && !url.pathname.replace(/\/$/, '')) {
+      return url.origin;
+    }
+  } catch {
+    // Not a URL at all: fall through to the project page.
+  }
+  return 'https://github.com/mkamel30/CarBook';
+}
+
 function authHeaders(config: AILookupConfig): Record<string, string> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (config.provider === 'openrouter') {
     headers['Authorization'] = `Bearer ${config.apiKey}`;
-    headers['HTTP-Referer'] = 'http://localhost:3070';
-    headers['X-Title'] = 'Car Maintenance Followup';
+    headers['HTTP-Referer'] = attributionReferer();
+    headers['X-Title'] = 'CarBook';
   }
   return headers;
 }

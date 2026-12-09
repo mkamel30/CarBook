@@ -50,6 +50,28 @@ import {
 } from '@/services/ai';
 import { consultAiDoctorStream } from '@/services/aiOrchestrator';
 
+/**
+ * The doctor's attempts are spread across credentials, not down one credential's model
+ * list, so a test that pins `DOCTOR_ATTEMPTS` dials needs that many credentials to
+ * exist. This file's module-level env carries OpenRouter alone: one credential with two
+ * models, which the spread can only ever dial twice.
+ */
+async function withCredentialPool<T>(run: () => Promise<T>): Promise<T> {
+  const names = ['SERVER_GEMINI_API_KEY', 'GEMINI_API_KEY', 'SERVER_NVIDIA_API_KEY', 'NVIDIA_API_KEY'];
+  const saved: Record<string, string | undefined> = {};
+  for (const n of names) saved[n] = process.env[n];
+  process.env.SERVER_GEMINI_API_KEY = 'AIzaStreamTestKeyNotReal000000000000000';
+  process.env.SERVER_NVIDIA_API_KEY = 'nvapiStreamTestKeyNotReal0000000000000000';
+  try {
+    return await run();
+  } finally {
+    for (const n of names) {
+      if (saved[n] === undefined) delete process.env[n];
+      else process.env[n] = saved[n];
+    }
+  }
+}
+
 describe('SSE parser', () => {
   it('reassembles a frame that a TCP chunk cut in half', async () => {
     const stream = sseBody([
@@ -257,22 +279,25 @@ describe('consultAiDoctorStream budget', () => {
       silent(opts.signal)
     );
 
-    const started = Date.now();
-    const events = await drain(
-      consultAiDoctorStream(VEHICLE, 'q', [], repo, null, 'en', {
-        openStream: openStream as any,
-        firstTextMs: 25,
-        totalMs: 5_000,
-      })
-    );
-    const waited = Date.now() - started;
+    await withCredentialPool(async () => {
+      const started = Date.now();
+      const events = await drain(
+        consultAiDoctorStream(VEHICLE, 'q', [], repo, null, 'en', {
+          openStream: openStream as any,
+          firstTextMs: 25,
+          totalMs: 5_000,
+        })
+      );
+      const waited = Date.now() - started;
 
-    // Both attempts must be cut off by the silence deadline, and the whole request
-    // must fall back well inside the old 91.5 s worst case.
-    expect(aborts).toHaveLength(DOCTOR_ATTEMPTS);
-    expect(waited).toBeLessThan(1_000);
-    expect(events[events.length - 1]).toMatchObject({ type: 'done', source: 'expert_rule_engine' });
-    expect(events.filter((e) => e.type === 'delta').map((e: any) => e.text).join('')).toContain('Toyota');
+      // Every credential must be cut off by the silence deadline, and the whole request
+      // must fall back well inside the old 91.5 s worst case.
+      expect(aborts).toHaveLength(DOCTOR_ATTEMPTS);
+      expect(aborts.every((r) => r === 'no first fragment')).toBe(true);
+      expect(waited).toBeLessThan(1_000);
+      expect(events[events.length - 1]).toMatchObject({ type: 'done', source: 'expert_rule_engine' });
+      expect(events.filter((e) => e.type === 'delta').map((e: any) => e.text).join('')).toContain('Toyota');
+    });
   });
 
   it('keeps a partial answer instead of splicing a second model into it', async () => {
@@ -308,17 +333,23 @@ describe('consultAiDoctorStream budget', () => {
     const openStream = vi.fn(async () => {
       throw new NonRetryableAiError('API key is not configured');
     });
-    const events = await drain(
-      consultAiDoctorStream(VEHICLE, 'q', [], repo, null, 'en', {
-        openStream: openStream as any,
-        firstTextMs: 50,
-        totalMs: 200,
-      })
-    );
-    // One rejection must not forfeit the doctor: another credential is dialled. But the
-    // rotation is capped, so a dead pool cannot hold the user waiting indefinitely.
-    expect(openStream).toHaveBeenCalledTimes(DOCTOR_ATTEMPTS);
-    expect(events[events.length - 1]).toMatchObject({ type: 'done', source: 'expert_rule_engine' });
+    await withCredentialPool(async () => {
+      const events = await drain(
+        consultAiDoctorStream(VEHICLE, 'q', [], repo, null, 'en', {
+          openStream: openStream as any,
+          firstTextMs: 50,
+          totalMs: 200,
+        })
+      );
+      // One rejection must not forfeit the doctor: another credential is dialled, and the
+      // three credentials in the pool are three *different* vendors, so one vendor being
+      // revoked cannot exhaust the attempts. But the rotation is capped, so a dead pool
+      // cannot hold the user waiting indefinitely.
+      expect(openStream).toHaveBeenCalledTimes(DOCTOR_ATTEMPTS);
+      const dialed = openStream.mock.calls.map((c: any[]) => `${c[3].provider}:${c[3].customEndpoint || ''}`);
+      expect(new Set(dialed).size).toBe(DOCTOR_ATTEMPTS);
+      expect(events[events.length - 1]).toMatchObject({ type: 'done', source: 'expert_rule_engine' });
+    });
   });
 
   it('answers from the rule engine when no provider key exists', async () => {
@@ -394,7 +425,11 @@ describe('one-shot doctor budget stays bounded for old APKs', () => {
 
     expect(bodies).toHaveLength(DOCTOR_ATTEMPTS);
     expect(bodies.every((b) => b.max_tokens === DOCTOR_MAX_TOKENS)).toBe(true);
-    expect(bodies.map((b) => b.model)).toEqual([DOCTOR_MODELS[0], DOCTOR_MODELS[1]]);
+    // An unpinned doctor config rotates its own model list and wraps: the orchestrator
+    // pins one model per credential, so this path is the legacy single-credential caller.
+    expect(bodies.map((b) => b.model)).toEqual(
+      Array.from({ length: DOCTOR_ATTEMPTS }, (_, i) => DOCTOR_MODELS[i % DOCTOR_MODELS.length])
+    );
   });
 
   it('never rotates the receipt reader onto a text-only model', async () => {

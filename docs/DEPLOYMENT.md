@@ -52,9 +52,13 @@ Next.js reads `.env`, then `.env.production` when `NODE_ENV=production`, then re
 | `AI_POOL_MAX_TARGETS` | No | `6` | Cap on the failover pool below. Every target costs its own silence deadline, so more targets means a longer worst case. |
 | `AI_GEMINI_MODEL` | No | `gemini-flash-lite-latest` | The Gemini id used outside the pool, when the alias rotates again. |
 | `AI_TIMEOUT_MS` | No | `30000` | Per-request deadline for outgoing AI calls. |
-| `AI_DOCTOR_TIMEOUT_MS` | No | `15000` | Deadline for the one-shot (JSON) doctor answer. Two models are tried, so the worst case is ~31 s instead of the old 91.5 s. |
+| `AI_DOCTOR_TIMEOUT_MS` | No | `15000` | Deadline for one credential's attempt at the one-shot (JSON) doctor answer. |
 | `AI_DOCTOR_FIRST_TEXT_MS` | No | `12000` | Streaming only: how long a model may stay silent before it is abandoned for the next one. Silence, not total time, is what made the doctor feel broken. |
 | `AI_DOCTOR_STREAM_TOTAL_MS` | No | `45000` | Streaming only: hard ceiling on one streamed doctor answer. |
+| `AI_DOCTOR_ATTEMPTS` | No | `3` | How many **credentials** one doctor question may dial. 3 is the smallest number that reaches a second vendor and still keeps a spare. |
+| `AI_DOCTOR_BUDGET_MS` | No | `40000` | Wall-clock ceiling for the whole doctor turn, across every attempt. Each attempt is shortened by what the budget has left instead of adding its own full wait. |
+| `AI_BATCH_PROVIDER_ATTEMPTS` | No | `2` | How many credentials a manual/schedule lookup may visit. Slower and not read live, so it visits fewer than the doctor. |
+| `AI_BATCH_BUDGET_MS` | No | `25000` | The same ceiling for the batch lookups, checked between credentials. |
 | `AI_DOCTOR_MAX_TOKENS` | No | `700` | Output cap for the doctor (both forms). Generation time is linear in output length, so the cap is the single biggest latency lever. |
 | `CARBOOK_SERVER_URL` | **Android builds only** | the sslip.io default in `capacitor.config.ts` | Read at **build/`cap sync` time** by `capacitor.config.ts` to set the Capacitor WebView's `server.url` — it is baked into the APK, not looked up at runtime. Keep it in sync with the `server_url` string resource in `android/app/src/main/res/values/config.xml` that `MainActivity` uses for the auth deep link. |
 
@@ -67,8 +71,24 @@ No single free credential can carry the doctor. Measured on the reference server
 Order is by measured answer latency, not provider prestige: **gemini → nvidia → openrouter → zai**. Only providers whose key is present in the environment contribute targets. Two rules keep the pool honest:
 
 - **A member's own key stays theirs.** A per-user `app_settings.ai_api_key` row is read for that user alone and is *not* joined by server credentials — otherwise the owner's quota would be spent answering on another user's behalf. A member with no row of their own is served by the environment pool (never by another account's key), and the legacy global row is consulted only as the last resort on a deployment that has no environment keys at all. The one exception inside tier 1: if a member's row holds a key the server already manages — which is how an owner's own pasted key usually looks — the pool is used instead, because that row is server config wearing a user row.
-- **Keys are sealed at rest.** `ai_api_key` is the only setting that is a credential, so it is the only one encrypted: AES-256-GCM under `CARBOOK_SETTINGS_SECRET` (falling back to a scrypt of `JWT_SECRET`), written with `is_encrypted = 1` truthfully. Rows written before this are still readable and are re-sealed on the next resolve, so no migration has to touch live credentials. If `JWT_SECRET` itself is the source and it rotates, sealed rows read as "no key configured".
-- **Nothing secret is logged.** Only `label` (`provider:model`) reaches logs or the client's progress events; keys come from the environment and never appear in a bundle, a log line, or a prompt.
+- **Keys are sealed at rest.** `ai_api_key` is the only setting that is a credential, so it is the only one encrypted: AES-256-GCM under `CARBOOK_SETTINGS_SECRET` (falling back to a scrypt of `JWT_SECRET`), written with `is_encrypted = 1` truthfully. Rows written before this are still readable and are re-sealed on the next resolve, so no migration has to touch live credentials. If `JWT_SECRET` itself is the source and it rotates, sealed rows read as "no key configured" — set `CARBOOK_SETTINGS_SECRET` explicitly to rotate sessions without losing keys.
+- **The attempts a question dials span credentials.** `pickFailoverTargets()` (`src/services/aiPool.ts`) takes the first target of each *credential* in pool order instead of the first `n` targets. The pool is sorted by latency and one provider contributes several models, so a plain `slice(0, n)` spent every attempt on the fastest vendor: during the Google 503 measured on 2026-12-09, the doctor abandoned Gemini twice and answered from the rule engine while a healthy NVIDIA credential was never dialled. A credential is `provider + host + key slot`, so two models behind one Gemini key count once. The batch paths (manual, schedule) pass `allowSameCredentialPadding: false` — those two already rotate their own model list across their internal retries, so padding would dial one quota six times and bill a bring-your-own-key member double.
+- **Nothing secret is logged.** Only `label` (`provider:model`, or `openrouter[2]:model` when one provider env carries several keys) reaches logs or the client's progress events; keys come from the environment and never appear in a bundle, a log line, or a prompt.
+
+### The doctor's latency budget
+
+Free models are slow, and an unbounded wait makes the doctor feel broken even when it eventually answers. Three nested deadlines bound one streamed answer, all readable in `src/services/ai.ts` and all overridable from the environment file:
+
+| Variable | Default | Bounds |
+| --- | --- | --- |
+| `AI_DOCTOR_FIRST_TEXT_MS` | 12000 | silence before the first fragment — a stuck provider is abandoned, not awaited |
+| `AI_DOCTOR_STREAM_TOTAL_MS` | 45000 | one attempt, however much it writes |
+| `AI_DOCTOR_BUDGET_MS` | 40000 | the **whole turn** across every credential |
+| `AI_DOCTOR_ATTEMPTS` | 3 | how many credentials one question may dial |
+| `AI_POOL_MAX_TARGETS` | 6 | pool size, so the worst case stays finite |
+| `AI_BATCH_PROVIDER_ATTEMPTS` / `AI_BATCH_BUDGET_MS` | 2 / 25000 | the manual and schedule lookups, which are not read live |
+
+The turn budget is what makes rotation affordable: each attempt is capped by `min(per-attempt ceiling, what is left of the turn)`, so three slow credentials cost the user 40 s total rather than 40 s each, and once the budget is spent the rule engine answers immediately instead of dialling again. Both budgets are checked *between* credentials — they cap how many vendors a lookup visits, they cannot interrupt a provider hanging inside its own retry loop, which stays bounded by `AI_TIMEOUT_MS`.
 
 Two non-obvious request-shape facts are encoded in `src/services/ai.ts` and pinned by `tests/aiPool.test.ts`: the OpenRouter host needs `reasoning: { effort: 'none' }` or the free nemotron models stream reasoning instead of an answer, and that key **must not** be sent to NVIDIA (it rejects the request body). `GET /api/settings` reports `hasServerKey` / `isAiReady` from the pool, so a deployment that is configured purely by `SERVER_*_MODELS` + env keys still shows as ready.
 
@@ -140,15 +160,21 @@ sudo tee -a /var/www/carbook/.env > /dev/null <<'EOF'
 CARBOOK_GEMINI_API_KEY=<AIza…>
 CARBOOK_NVIDIA_API_KEY=<nvapi-…>
 CARBOOK_OPENROUTER_POOL_KEY=<sk-or-v1-…>
+CARBOOK_SETTINGS_SECRET=<openssl rand -base64 32>
 EOF
 sudo systemctl restart carbook.service
 ```
+
+One variable may carry a comma-separated list of credentials for the same provider (`CARBOOK_OPENROUTER_POOL_KEY=k1,k2`), because free tiers rate-limit *per credential* — two OpenRouter keys give the doctor somewhere to go when one is throttled, which one key and five models do not. **Deploy the code that splits lists before putting a list in the environment file:** a pre-1.4.3 build treats `"k1,k2"` as one malformed key and loses that provider entirely.
+
+`CARBOOK_SETTINGS_SECRET` is optional but should be set on the reference deployment. Without it, key sealing is derived from `JWT_SECRET`, so the day sessions rotate, every stored member key silently reads as "no key configured".
 
 Verify with **names only** — `systemctl show -p Environment` and `cat`-ing the file both print secret values into shell history and into any log or transcript they reach:
 
 ```bash
 PID=$(sudo systemctl show carbook.service -p MainPID --value)   # Next rewrites argv, so pgrep cannot find it
-sudo tr '\0' '\n' < /proc/$PID/environ | cut -d= -f1 | grep -E 'CARBOOK_|SERVER_|AI_' | sort
+# /proc/PID/environ is mode 0400 root-owned: the redirect must run under sudo, not before it.
+sudo sh -c "tr '\0' '\n' < /proc/$PID/environ" | cut -d= -f1 | grep -E 'CARBOOK_|SERVER_|AI_' | sort
 ```
 
 `GET /api/settings` then reports `hasServerKey` / `isAiReady` as booleans, which is the client-visible proof that a pool exists without exposing it.
@@ -160,6 +186,18 @@ sudo systemctl status carbook.service --no-pager
 ```
 
 The app listens on `127.0.0.1:3070` and is never exposed directly — nginx fronts it.
+
+### Rotating a secret that reached a log
+
+If a value ever appears where it should not — shell history, a CI annotation, a chat transcript — it is burned; rotate it, do not "be more careful" with it. `systemctl show -p Environment` is the usual way this happens: it prints every `Environment=`/`EnvironmentFile=` value in full, so read the process environment by **name** instead (`/proc/$PID/environ`, above).
+
+Order matters, because the three rotations cost different things:
+
+1. **`CARBOOK_SETTINGS_SECRET` first.** Do it while the number of sealed member rows is small (`SELECT COUNT(*) FROM app_settings WHERE key='ai_api_key' AND user_id <> ''`), because changing the derivation makes already-sealed keys read as "no key configured". It costs those members a trip back to Settings, and nothing else.
+2. **`GOOGLE_CLIENT_SECRET` next.** Rotate in Google Cloud Console, update the Authorized redirect URI if the client is recreated, put the new value in the env file, restart. No user is logged out; sign-in is briefly broken between the two edits, so do them together.
+3. **`JWT_SECRET` last.** This invalidates every session — web and every installed APK — and the only recovery is signing in again, so it is the one rotation that needs a heads-up to users. Never rotate it before step 1, or the sealed key rows go with it.
+
+Back up the env file before editing (`cp -a` as root, `chmod 600` the copy) and remember the backup holds live credentials too: keep it root-only and delete it once the new value is verified.
 
 ---
 
@@ -302,8 +340,14 @@ sqlite3 "$CARBOOK_DB_PATH" 'SELECT COUNT(*) FROM vehicles;'
 grep -rl 'text/event-stream' /var/www/carbook/.next/server/app/api/ai/doctor/ 2>/dev/null | wc -l
 #    0 (or no match) = the deployed build still has no streaming form.
 PID=$(sudo systemctl show carbook.service -p MainPID --value)
-sudo tr '\0' '\n' < /proc/$PID/environ | cut -d= -f1 | grep -cE '^(SERVER|CARBOOK)_(GEMINI|NVIDIA|OPENROUTER|ZAI)_|CARBOOK_OPENROUTER_POOL_KEY'
+#    /proc/PID/environ is mode 0400 root-owned, so the redirect has to run under sudo.
+sudo sh -c "tr '\0' '\n' < /proc/$PID/environ" | cut -d= -f1 | grep -cE '^(SERVER|CARBOOK)_(GEMINI|NVIDIA|OPENROUTER|ZAI)_|CARBOOK_OPENROUTER_POOL_KEY'
 #    0 = the pool has no credentials, so the doctor runs on the legacy DB row alone.
+
+# 8. Which build is actually deployed (the release channel the APK reads)
+curl -sS https://carbook.example.com/api/app-version | head -c 300
+#    right after a release this can still report the PREVIOUS version for up to 5 minutes:
+#    the route caches GitHub's latest release in-process. A stale value is not a failed deploy.
 ```
 
 Step 5 is the one people skip and regret. A missing `JWT_SECRET` does not stop the service, does not show in the logs at boot, and does not break any page — it breaks sign-in, silently, once someone tries it.

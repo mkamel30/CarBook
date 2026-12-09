@@ -12,8 +12,11 @@ import {
   NonRetryableAiError,
   DOCTOR_MODELS,
   DOCTOR_ATTEMPTS,
+  DOCTOR_BUDGET_MS,
   DOCTOR_FIRST_TEXT_MS,
   DOCTOR_STREAM_TOTAL_MS,
+  BATCH_ATTEMPTS,
+  BATCH_BUDGET_MS,
 } from './ai';
 import {
   findPreseededVehicle,
@@ -21,7 +24,7 @@ import {
   generateHeuristicSchedules,
   generateHeuristicDoctorAdvice,
 } from './automotiveDatabase';
-import { buildServerPool, inferProvider, legacyRowTarget } from './aiPool';
+import { buildServerPool, inferProvider, legacyRowTarget, pickFailoverTargets } from './aiPool';
 import { isSealed, needsReseal, openSecret, sealSecret } from './secretBox';
 import { DEFAULT_AI_LANG, type AiAnswerLang } from './aiLang';
 
@@ -124,6 +127,42 @@ export async function resolveAiConfig(repo: StorageRepository, userId?: string):
 }
 
 /**
+ * Dials `run` across distinct credentials, in pool order, until one answers or the
+ * clock is spent.
+ *
+ * The pool is ordered by measured latency, so taking its first `n` entries spends every
+ * attempt on the fastest vendor's model list — a vendor-wide outage (Google 503s an entire
+ * alias) then reaches the heuristic engine with a healthy credential undialled.
+ * `pickFailoverTargets` spreads the attempts across credentials; this bounds how long
+ * spreading them is allowed to take. The budget is checked *between* credentials, so it
+ * caps how many vendors a slow lookup may visit — it cannot interrupt a provider that is
+ * already hanging inside its own retry loop, which stays bounded by `AI_TIMEOUT_MS` and
+ * `MAX_AI_ATTEMPTS` the way it always was.
+ */
+async function acrossCredentials<T>(
+  config: ResolvedAiConfig,
+  label: string,
+  attempts: number,
+  budgetMs: number,
+  run: (pinned: AILookupConfig) => Promise<T>
+): Promise<T> {
+  const targets = pickFailoverTargets(resolveAiTargets(config), attempts, { allowSameCredentialPadding: false });
+  const deadline = Date.now() + budgetMs;
+  let lastError: unknown = null;
+
+  for (const target of targets) {
+    if (Date.now() >= deadline) break;
+    try {
+      return await run(configForTarget(config, target));
+    } catch (err) {
+      lastError = err;
+      console.warn(`${label} on ${target.label} failed, moving to the next credential:`, err);
+    }
+  }
+  throw lastError ?? new Error(`${label}: no AI credential configured`);
+}
+
+/**
  * High-Level Orchestrator for Vehicle OEM Manual
  * Tiers: Cache -> Preseeded DB -> External AI -> Automotive Heuristic
  */
@@ -160,7 +199,10 @@ export async function getOrFetchVehicleManual(
   const config = await resolveAiConfig(repo);
   if (config.hasKey && config.apiKey) {
     try {
-      const specs = await lookupFullVehicleManual(make, model, year, config, fetch, engineCc);
+      const specs = await acrossCredentials(
+        config, 'Manual lookup', BATCH_ATTEMPTS, BATCH_BUDGET_MS,
+        (pinned) => lookupFullVehicleManual(make, model, year, pinned, fetch, engineCc)
+      );
       await repo.saveGlobalSpecCache(
         make,
         model,
@@ -227,7 +269,10 @@ export async function getOrFetchVehicleSchedules(
   const config = await resolveAiConfig(repo);
   if (config.hasKey && config.apiKey) {
     try {
-      const proposal = await lookupVehicleScheduleProposal(make, model, year, config, fetch, engineCc);
+      const proposal = await acrossCredentials(
+        config, 'Schedule lookup', BATCH_ATTEMPTS, BATCH_BUDGET_MS,
+        (pinned) => lookupVehicleScheduleProposal(make, model, year, pinned, fetch, engineCc)
+      );
       await repo.saveGlobalSpecCache(
         make,
         model,
@@ -259,12 +304,13 @@ export async function getOrFetchVehicleSchedules(
 
 /**
  * High-Level Orchestrator for AI Car Doctor
- * Tiers: Provider pool (failover) -> Rule-Based Expert Engine
+ * Tiers: Provider pool (failover across credentials) -> Rule-Based Expert Engine
  *
- * One-shot form, for clients that cannot read a stream. Each provider gets one
+ * One-shot form, for clients that cannot read a stream. Each credential gets one
  * bounded attempt instead of the batch path's three long ones: the answer that
  * arrives in four seconds from the next credential is worth more than a second
- * try at the one that just timed out.
+ * try at the one that just timed out. `budgetMs` is the caller's wait, so an
+ * exhausted budget answers from the rule engine rather than dialing again.
  */
 export async function consultAiDoctor(
   vehicle: { make: string; model: string; year: number; engineCc?: string | null; currentOdometer: number },
@@ -273,11 +319,17 @@ export async function consultAiDoctor(
   repo: StorageRepository,
   engineCc?: string | null,
   forceRefresh = false,
-  lang: AiAnswerLang = DEFAULT_AI_LANG
+  lang: AiAnswerLang = DEFAULT_AI_LANG,
+  budgetMs: number = DOCTOR_BUDGET_MS
 ): Promise<{ advice: string; source: string }> {
   const config = await resolveAiConfig(repo);
-  const targets = resolveAiTargets(config).slice(0, DOCTOR_ATTEMPTS);
+  const targets = pickFailoverTargets(resolveAiTargets(config), DOCTOR_ATTEMPTS);
+  const turnDeadline = Date.now() + budgetMs;
   for (let index = 0; index < targets.length; index++) {
+    if (Date.now() >= turnDeadline) {
+      console.warn(`AI doctor turn budget (${budgetMs} ms) spent after ${index} attempt(s)`);
+      break;
+    }
     const target = targets[index];
     try {
       const advice = await askAiCarDoctor(
@@ -312,10 +364,16 @@ export type DoctorStreamEvent =
  *
  * The one-shot call is slow because a free model writes the whole answer before
  * the user sees anything: perceived wait = generation time. Here the wait is the
- * time to the first fragment, and two deadlines bound the risk instead of one:
+ * time to the first fragment, and three nested deadlines bound the risk:
  *  * `DOCTOR_FIRST_TEXT_MS` — silence means the provider is stuck, so abandon it and
  *    dial the next credential in the pool, or answer from the rule engine immediately;
- *  * `DOCTOR_STREAM_TOTAL_MS` — a hard ceiling on the whole attempt.
+ *  * `DOCTOR_STREAM_TOTAL_MS` — a hard ceiling on one attempt;
+ *  * `DOCTOR_BUDGET_MS` — a ceiling on the whole turn, because each attempt shortens the
+ *    two above rather than adding its own full wait to the user's.
+ *
+ * The attempts come from `pickFailoverTargets`, so they span credentials: spending all of
+ * them on one vendor's model list would leave NVIDIA undialled during exactly the outage
+ * the pool exists for.
  *
  * A provider is only replaced while it has produced nothing. Once fragments reached
  * the client they are all the client keeps, even if the provider dies mid-stream
@@ -333,6 +391,8 @@ export async function* consultAiDoctorStream(
     openStream?: typeof openAiCarDoctorStream;
     firstTextMs?: number;
     totalMs?: number;
+    /** Whole-turn ceiling across every credential; defaults to `DOCTOR_BUDGET_MS`. */
+    budgetMs?: number;
     /** The consumer's own cancellation (a disconnected HTTP request). */
     signal?: AbortSignal;
   } = {}
@@ -340,8 +400,10 @@ export async function* consultAiDoctorStream(
   const openStream = deps.openStream || openAiCarDoctorStream;
   const firstTextMs = deps.firstTextMs ?? DOCTOR_FIRST_TEXT_MS;
   const totalMs = deps.totalMs ?? DOCTOR_STREAM_TOTAL_MS;
+  const budgetMs = deps.budgetMs ?? DOCTOR_BUDGET_MS;
+  const turnDeadline = Date.now() + budgetMs;
   const config = await resolveAiConfig(repo);
-  const targets = resolveAiTargets(config).slice(0, DOCTOR_ATTEMPTS);
+  const targets = pickFailoverTargets(resolveAiTargets(config), DOCTOR_ATTEMPTS);
   const aiSource = config.isServerManaged ? 'server_ai' : 'user_ai';
   let emitted = '';
 
@@ -351,6 +413,16 @@ export async function* consultAiDoctorStream(
       // A client that left cannot be answered, and starting another model for it
       // would only spend provider time on nobody.
       if (deps.signal?.aborted) return;
+      // The turn budget is the user's wait, not a provider's. Once it is spent the rule
+      // engine answers immediately instead of dialing another credential behind one that
+      // is already slow, which is what made the old doctor feel broken.
+      const remaining = turnDeadline - Date.now();
+      if (remaining <= 0) {
+        console.warn(`AI doctor turn budget (${budgetMs} ms) spent; answering from the rule engine`);
+        break;
+      }
+      const attemptMs = Math.min(totalMs, remaining);
+      const silenceMs = Math.min(firstTextMs, remaining);
       const controller = new AbortController();
       const leave = () => controller.abort('client disconnected');
       deps.signal?.addEventListener('abort', leave, { once: true });
@@ -358,12 +430,12 @@ export async function* consultAiDoctorStream(
       if (attempt) yield { type: 'status', state: 'retrying' };
       // Silence and total-time are separate deadlines on purpose: one timer could
       // not both abandon a stuck model quickly and let a working model finish.
-      const stall = setTimeout(() => controller.abort('no first fragment'), firstTextMs);
-      const ceiling = setTimeout(() => controller.abort('answer deadline'), totalMs);
+      const stall = setTimeout(() => controller.abort('no first fragment'), silenceMs);
+      const ceiling = setTimeout(() => controller.abort('answer deadline'), attemptMs);
       try {
         const stream = await openStream(
           vehicle, userQuery, recentMaintenance, configForTarget(config, target), fetch, engineCc, lang,
-          { model: target.model, totalMs, signal: controller.signal }
+          { model: target.model, totalMs: attemptMs, signal: controller.signal }
         );
         for await (const text of stream) {
           clearTimeout(stall);

@@ -19,13 +19,20 @@ export interface AiTarget {
   model: string;
   /** OpenAI-compatible chat-completions URL; only set for non-default hosts. */
   customEndpoint?: string;
+  /**
+   * 1-based position of this credential within its provider, when one provider env
+   * carries several comma-separated keys. Two keys from the same vendor fail
+   * independently — a free-tier 429 on one says nothing about the other — so the
+   * failover picker needs to know they are separate credentials.
+   */
+  keySlot?: number;
 }
 
 interface ProviderSpec {
   /** Provider name used in `label`. */
   id: string;
   provider: 'gemini' | 'openrouter';
-  /** First non-empty env var wins. */
+  /** First env var that carries anything wins; its value may be a comma-separated list. */
   keyEnv: string[];
   modelsEnv: string;
   /**
@@ -104,6 +111,20 @@ function modelsFor(spec: ProviderSpec): string[] {
 }
 
 /**
+ * Every credential configured for one provider, in env order. A provider env var may
+ * hold a comma-separated list because free tiers rate-limit *per credential*: two
+ * OpenRouter keys give the doctor somewhere to go when one is throttled, which one key
+ * and five models do not.
+ */
+function keysFor(names: string[]): string[] {
+  for (const name of names) {
+    const list = (process.env[name] || '').split(',').map((k) => k.trim()).filter(Boolean);
+    if (list.length > 0) return list;
+  }
+  return [];
+}
+
+/**
  * Expands every configured provider credential into ordered `(credential, model)`
  * pairs. `AI_POOL_MAX_TARGETS` bounds the worst-case wait, because each target
  * costs its own silence deadline.
@@ -113,21 +134,85 @@ export function buildServerPool(): AiTarget[] {
   const targets: AiTarget[] = [];
 
   for (const spec of AI_PROVIDER_SPECS) {
-    const apiKey = readEnv(spec.keyEnv);
-    if (!apiKey) continue;
-    for (const model of modelsFor(spec)) {
-      targets.push({
-        label: `${spec.id}:${model}`,
-        provider: spec.provider,
-        apiKey,
-        model,
-        ...(spec.endpoint ? { customEndpoint: spec.endpoint } : {}),
-      });
-      if (targets.length >= max) return targets;
+    const keys = keysFor(spec.keyEnv);
+    if (keys.length === 0) continue;
+    const models = modelsFor(spec);
+    for (let slot = 0; slot < keys.length; slot++) {
+      for (const model of models) {
+        targets.push({
+          // A single credential keeps the plain `provider:model` label it has always
+          // had; only a second key needs to be tellable apart in a warning line.
+          label: keys.length > 1 ? `${spec.id}[${slot + 1}]:${model}` : `${spec.id}:${model}`,
+          provider: spec.provider,
+          apiKey: keys[slot],
+          model,
+          keySlot: keys.length > 1 ? slot + 1 : undefined,
+          ...(spec.endpoint ? { customEndpoint: spec.endpoint } : {}),
+        });
+        if (targets.length >= max) return targets;
+      }
     }
   }
 
   return targets;
+}
+
+/**
+ * The quota a dial actually consumes: same vendor + same host + same credential is one
+ * point of failure, so two models behind one Gemini key count once. Exported because
+ * target de-duplication must collapse on it, not on the model id alone.
+ */
+export function credentialOf(target: AiTarget): string {
+  const host = target.customEndpoint && target.customEndpoint !== OPENAI_COMPATIBLE_ENDPOINTS.openrouter
+    ? target.customEndpoint
+    : 'default';
+  return `${target.provider}|${host}|${target.keySlot || 1}`;
+}
+
+/**
+ * The attempt list the doctor dials, spread across credentials instead of down a single
+ * one.
+ *
+ * The pool is ordered by measured latency, and one provider contributes several models,
+ * so a plain `slice(0, n)` spends every attempt on the fastest vendor's model list: when
+ * Google 503s, the request gives up on Gemini twice and reaches the rule engine while a
+ * healthy NVIDIA credential is never dialled. This takes the first target of each
+ * credential first, then falls back to the leftover same-credential models, so `n`
+ * attempts cover `min(n, credentials)` vendors.
+ *
+ * `allowSameCredentialPadding` is off for the batch callers on purpose. The doctor pins
+ * one model per attempt, so a second model behind the same credential is extra coverage;
+ * `lookupFullVehicleManual` and the schedule lookup already rotate their own model list
+ * across their three internal retries, so handing them two targets for one credential
+ * would dial the same quota six times instead of three and bill a bring-your-own-key
+ * member double for a vendor that never got a second chance.
+ */
+export function pickFailoverTargets(
+  targets: AiTarget[],
+  count: number,
+  opts: { allowSameCredentialPadding?: boolean } = {}
+): AiTarget[] {
+  if (count <= 0) return [];
+  const picked: AiTarget[] = [];
+  const dialed = new Set<string>();
+  const sameCredentialFallbacks: AiTarget[] = [];
+
+  for (const target of targets) {
+    const credential = credentialOf(target);
+    if (dialed.has(credential)) {
+      sameCredentialFallbacks.push(target);
+      continue;
+    }
+    dialed.add(credential);
+    picked.push(target);
+    if (picked.length >= count) return picked;
+  }
+  if (opts.allowSameCredentialPadding === false) return picked;
+  for (const target of sameCredentialFallbacks) {
+    if (picked.length >= count) break;
+    picked.push(target);
+  }
+  return picked;
 }
 
 /**

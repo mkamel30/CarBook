@@ -19,16 +19,16 @@ const AI_ENV = [
   'SERVER_NVIDIA_API_KEY', 'NVIDIA_API_KEY', 'CARBOOK_NVIDIA_API_KEY', 'SERVER_NVIDIA_MODELS',
   'SERVER_ZAI_API_KEY', 'ZAI_API_KEY', 'CARBOOK_ZAI_API_KEY', 'SERVER_ZAI_MODELS',
   'SERVER_OPENROUTER_API_KEY', 'OPENROUTER_API_KEY', 'CARBOOK_OPENROUTER_POOL_KEY', 'SERVER_OPENROUTER_MODELS',
-  'AI_POOL_MAX_TARGETS',
+  'AI_POOL_MAX_TARGETS', 'APP_ORIGIN',
 ];
 
 const dbPath = path.join(os.tmpdir(), `carbook_aipool_${Date.now()}_${Math.random().toString(36).slice(2)}.db`);
 process.env.CARBOOK_DB_PATH = dbPath;
 process.env.JWT_SECRET = 'ai_pool_test_secret_pad';
 
-import { buildServerPool, AI_PROVIDER_SPECS, OPENAI_COMPATIBLE_ENDPOINTS } from '@/services/aiPool';
-import { resolveAiTargets, configForTarget, askAiCarDoctor, DOCTOR_MODELS, DOCTOR_ATTEMPTS, modelsForProvider, OPENROUTER_MODELS, VISION_MODELS, GEMINI_FALLBACK_MODELS, GEMINI_VISION_MODELS, extractReceiptFromImage, NonRetryableAiError } from '@/services/ai';
-import { resolveAiConfig, consultAiDoctor, consultAiDoctorStream } from '@/services/aiOrchestrator';
+import { buildServerPool, AI_PROVIDER_SPECS, OPENAI_COMPATIBLE_ENDPOINTS, pickFailoverTargets } from '@/services/aiPool';
+import { resolveAiTargets, configForTarget, askAiCarDoctor, DOCTOR_MODELS, DOCTOR_ATTEMPTS, DOCTOR_BUDGET_MS, modelsForProvider, OPENROUTER_MODELS, VISION_MODELS, GEMINI_FALLBACK_MODELS, GEMINI_VISION_MODELS, extractReceiptFromImage, NonRetryableAiError } from '@/services/ai';
+import { resolveAiConfig, consultAiDoctor, consultAiDoctorStream, getOrFetchVehicleSchedules } from '@/services/aiOrchestrator';
 import { isSealed, needsReseal, openSecret, sealSecret } from '@/services/secretBox';
 import { signAccessToken } from '@/services/auth';
 import { GET as getSettings } from '@/app/api/settings/route';
@@ -335,7 +335,10 @@ describe('doctor failover across providers', () => {
     const events = await drain(
       consultAiDoctorStream(VEHICLE, 'squealing brakes', [], repo, '1600', 'ar', { openStream: openStream as any })
     );
-    expect(openStream).toHaveBeenCalledTimes(DOCTOR_ATTEMPTS);
+    expect(openStream).toHaveBeenCalledTimes(2);
+    // One credential is configured, so the spread has no second vendor to reach: it dials
+    // that credential's two models and stops. The bound is the number of credentials and
+    // models that exist, never `DOCTOR_ATTEMPTS` conjured out of an empty pool.
     // A Gemini credential carries Gemini ids only; the OpenRouter slugs are 404 there.
     const dialed = openStream.mock.calls.map((c: any[]) => c[3].model);
     expect(dialed.every((m: string) => m.startsWith('gemini-'))).toBe(true);
@@ -566,5 +569,254 @@ describe('resolveAiConfig tier order and at-rest sealing', () => {
     const config = await resolveAiConfig(repo2, 'tier_u1');
     expect(config.provider).toBe('gemini');
     expect(resolveAiTargets(config).every((t) => t.provider === 'gemini')).toBe(true);
+  });
+});
+
+/**
+ * Attempt selection.
+ *
+ * The pool is ordered by measured latency and one vendor contributes several models, so
+ * `slice(0, n)` spent every doctor attempt on the fastest vendor: measured on the
+ * production box, Gemini 503'd `gemini-flash-lite-latest` while NVIDIA and OpenRouter
+ * answered in under 2 s, and the doctor never dialled either of them.
+ */
+describe('pickFailoverTargets', () => {
+  const mk = (
+    label: string,
+    provider: 'gemini' | 'openrouter',
+    model: string,
+    keySlot?: number,
+    customEndpoint?: string
+  ) => ({
+    label,
+    provider,
+    apiKey: `key-${label}`,
+    model,
+    ...(keySlot ? { keySlot } : {}),
+    ...(customEndpoint ? { customEndpoint } : {}),
+  });
+
+  const geminiA = mk('gemini:a', 'gemini', 'a');
+  const geminiB = mk('gemini:b', 'gemini', 'b');
+  const nvidiaC = mk('nvidia:c', 'openrouter', 'c', undefined, OPENAI_COMPATIBLE_ENDPOINTS.nvidia);
+  const orFirst = mk('openrouter[1]:d', 'openrouter', 'd', 1);
+  const orSecond = mk('openrouter[2]:d', 'openrouter', 'd', 2);
+  const list = [geminiA, geminiB, nvidiaC, orFirst, orSecond];
+
+  it('takes one target per credential in pool order', () => {
+    expect(pickFailoverTargets(list, 3).map((t) => t.label)).toEqual([
+      'gemini:a',
+      'nvidia:c',
+      'openrouter[1]:d',
+    ]);
+    // What the release before this one actually dialled: two tries at one vendor and no
+    // second OpenRouter key, which is the bug.
+    expect(list.slice(0, 3).map((t) => t.label)).toEqual(['gemini:a', 'gemini:b', 'nvidia:c']);
+  });
+
+  it('pads with a second model of the same credential only when asked', () => {
+    // The doctor pins one model per attempt, so a second model is real coverage.
+    expect(pickFailoverTargets([geminiA, geminiB], 2).map((t) => t.label)).toEqual(['gemini:a', 'gemini:b']);
+    // The batch callers rotate their own model list internally, so a second target for one
+    // credential would dial the same quota twice.
+    expect(
+      pickFailoverTargets([geminiA, geminiB], 2, { allowSameCredentialPadding: false }).map((t) => t.label)
+    ).toEqual(['gemini:a']);
+  });
+
+  it('counts two keys from one vendor as two credentials', () => {
+    // A free-tier 429 is per credential, so the second key is somewhere to go.
+    expect(pickFailoverTargets([orFirst, orSecond], 2).map((t) => t.label)).toEqual([
+      'openrouter[1]:d',
+      'openrouter[2]:d',
+    ]);
+  });
+
+  it('dials nothing for a zero attempt budget', () => {
+    expect(pickFailoverTargets(list, 0)).toEqual([]);
+  });
+});
+
+describe('several credentials for one provider', () => {
+  let saved: Record<string, string | undefined>;
+
+  beforeEach(() => {
+    saved = {};
+    for (const name of AI_ENV) {
+      saved[name] = process.env[name];
+      delete process.env[name];
+    }
+  });
+
+  afterEach(() => {
+    for (const name of AI_ENV) {
+      if (saved[name] === undefined) delete process.env[name];
+      else process.env[name] = saved[name];
+    }
+  });
+
+  it('expands a comma-separated list into distinct credentials and tellable labels', () => {
+    process.env.SERVER_OPENROUTER_API_KEY = `${OR_KEY}, ${OR_KEY}2`;
+    process.env.SERVER_OPENROUTER_MODELS = 'model-x';
+    const pool = buildServerPool();
+
+    expect(pool.map((t) => t.label)).toEqual(['openrouter[1]:model-x', 'openrouter[2]:model-x']);
+    expect(pool[0].apiKey).toBe(OR_KEY);
+    expect(pool[1].apiKey).toBe(`${OR_KEY}2`);
+    expect(pool[1].keySlot).toBe(2);
+    // The label is the only field that is safe to log, so no form of the key may appear.
+    for (const target of pool) expect(target.label).not.toContain('sk-or');
+  });
+
+  it('keeps the plain label for one key and ignores blank list entries', () => {
+    process.env.SERVER_OPENROUTER_API_KEY = `${OR_KEY},,  `;
+    const pool = buildServerPool();
+    expect(pool).toHaveLength(1);
+    expect(pool[0].label).toBe('openrouter:nvidia/nemotron-3.5-lightning:free');
+    expect(pool[0].keySlot).toBeUndefined();
+  });
+
+  it('de-duplication keeps both keys of one vendor for the same model', () => {
+    process.env.SERVER_OPENROUTER_API_KEY = `${OR_KEY}, ${OR_KEY}2`;
+    process.env.SERVER_OPENROUTER_MODELS = 'model-x';
+    const pool = buildServerPool();
+    const targets = resolveAiTargets({
+      apiKey: pool[0].apiKey,
+      provider: 'openrouter',
+      allowPoolFallback: true,
+      pool,
+    });
+    expect(targets.filter((t) => t.model === 'model-x')).toHaveLength(2);
+  });
+});
+
+describe('the whole doctor turn is bounded, not each attempt', () => {
+  let repo: StorageRepository;
+  let saved: Record<string, string | undefined>;
+
+  beforeEach(async () => {
+    saved = {};
+    for (const name of AI_ENV) { saved[name] = process.env[name]; delete process.env[name]; }
+    repo = await freshRepo();
+  });
+
+  afterEach(async () => {
+    vi.unstubAllGlobals();
+    for (const name of AI_ENV) {
+      if (saved[name] === undefined) delete process.env[name];
+      else process.env[name] = saved[name];
+    }
+    try { await repo.close(); } catch { /* ignore */ }
+  });
+
+  it('stops rotating once the turn budget is spent and answers from the rule engine', async () => {
+    process.env.SERVER_GEMINI_API_KEY = GEMINI_KEY;
+    process.env.SERVER_NVIDIA_API_KEY = NVIDIA_KEY;
+    process.env.SERVER_OPENROUTER_API_KEY = OR_KEY;
+    // Every credential hangs: the only thing that may end this is the turn budget, because
+    // the silence deadline was set far longer than the budget on purpose.
+    const hanging = vi.fn((...args: any[]) => {
+      const opts = args[7];
+      return new Promise((_resolve, reject) => {
+        opts.signal.addEventListener(
+          'abort',
+          () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })),
+          { once: true }
+        );
+      });
+    });
+
+    const started = Date.now();
+    const events = await drain(
+      consultAiDoctorStream(VEHICLE, 'q', [], repo, '1600', 'ar', {
+        openStream: hanging as any,
+        firstTextMs: 5_000,
+        totalMs: 5_000,
+        budgetMs: 60,
+      })
+    );
+
+    expect(Date.now() - started).toBeLessThan(2_000);
+    // One credential was dialled and abandoned; the budget refused the other two, which is
+    // the difference between a 60 ms wait and three stacked 5 s waits.
+    expect(hanging).toHaveBeenCalledTimes(1);
+    expect(events[events.length - 1]).toMatchObject({ type: 'done', source: 'expert_rule_engine' });
+    expect(DOCTOR_BUDGET_MS).toBeGreaterThan(0);
+  });
+
+  it('a batch lookup that Gemini cannot serve is finished by the next credential', async () => {
+    process.env.SERVER_GEMINI_API_KEY = GEMINI_KEY;
+    process.env.SERVER_NVIDIA_API_KEY = NVIDIA_KEY;
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: any) => {
+      urls.push(String(url));
+      if (String(url).includes('generativelanguage.googleapis.com')) return { ok: false, status: 503 };
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          choices: [{
+            message: {
+              content: JSON.stringify({
+                recommendedOil: '0W-20 Synthetic',
+                maintenanceItems: [
+                  { itemCode: 'OIL', titleAr: 'تغيير زيت', titleEn: 'Oil change', intervalKm: 10000, intervalMonths: 12 },
+                ],
+              }),
+            },
+          }],
+        }),
+      };
+    }) as any);
+
+    const result = await getOrFetchVehicleSchedules('Proton', 'Persona X5', 2016, repo, '1600', true);
+
+    expect(urls.some((u) => u.includes('generativelanguage.googleapis.com'))).toBe(true);
+    expect(urls.some((u) => u.includes('integrate.api.nvidia.com'))).toBe(true);
+    expect(result.source).toBe('server_ai');
+    expect(result.proposal.recommendedOil).toBe('0W-20 Synthetic');
+  });
+});
+
+describe('provider attribution headers', () => {
+  let saved: string | undefined;
+
+  beforeEach(() => { saved = process.env.APP_ORIGIN; });
+  afterEach(() => {
+    if (saved === undefined) delete process.env.APP_ORIGIN;
+    else process.env.APP_ORIGIN = saved;
+    vi.unstubAllGlobals();
+  });
+
+  async function headersForOpenRouter(): Promise<Record<string, string>> {
+    let captured: Record<string, string> | undefined;
+    vi.stubGlobal('fetch', vi.fn(async (_url: any, init: any) => {
+      captured = init.headers;
+      return new Response('busy', { status: 503 });
+    }) as any);
+    // A pinned model costs one attempt, so this helper does not burn the retry backoff.
+    await askAiCarDoctor(
+      VEHICLE, 'q', [], { apiKey: OR_KEY, provider: 'openrouter', model: 'pinned' },
+      globalThis.fetch as any, null, 'en'
+    ).catch(() => undefined);
+    return captured || {};
+  }
+
+  it('names the deployment origin, which is what OpenRouter attributes traffic to', async () => {
+    process.env.APP_ORIGIN = 'https://carbook.example.test';
+    const headers = await headersForOpenRouter();
+    expect(headers['HTTP-Referer']).toBe('https://carbook.example.test');
+    expect(headers['X-Title']).toBe('CarBook');
+  });
+
+  it('refuses to forward an origin that is not a bare https URL', async () => {
+    for (const bad of ['http://carbook.example.test', 'https://user:pass@carbook.example.test', 'https://carbook.example.test/app', 'not a url', '']) {
+      process.env.APP_ORIGIN = bad;
+      const headers = await headersForOpenRouter();
+      expect(headers['HTTP-Referer']).toBe('https://github.com/mkamel30/CarBook');
+      // The value that used to be hardcoded here told a third party that production
+      // traffic came from a laptop, and leaked the dev port.
+      expect(headers['HTTP-Referer']).not.toContain('localhost');
+    }
   });
 });
