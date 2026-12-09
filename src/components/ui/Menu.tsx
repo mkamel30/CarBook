@@ -162,13 +162,13 @@ export const Menu: React.FC<MenuProps> = ({
           className={`absolute ${dropClass} w-56 max-w-[calc(100vw-1.5rem)] overflow-y-auto bg-slate-900/95 border border-slate-700 rounded-xl shadow-2xl z-40 py-1.5 backdrop-blur-md outline-none animate-in fade-in zoom-in-95 duration-100 ${alignClass} ${panelClassName}`}
         >
           {title && (
-            <p className="px-3.5 pb-1.5 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+            <p className="px-3.5 pb-1.5 text-xs font-bold uppercase tracking-wide text-slate-500">
               {title}
             </p>
           )}
           {children}
           {hint && (
-            <p className="mt-1.5 mx-1.5 px-2 pt-2 border-t border-slate-800 text-[10px] leading-relaxed text-slate-500">
+            <p className="mt-1.5 mx-1.5 px-2 pt-2 border-t border-slate-800 text-xs leading-relaxed text-slate-500">
               {hint}
             </p>
           )}

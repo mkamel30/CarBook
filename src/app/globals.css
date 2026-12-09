@@ -3,6 +3,53 @@
 @tailwind utilities;
 
 /* =========================================================================
+   Arabic typeface, self-hosted.
+   Cairo is a variable font (weight 400-900) split into the three Google
+   unicode-range subsets. Serving it from /fonts instead of fonts.gstatic.com
+   is what makes the typeface identical on every surface: the APK has no
+   network at first launch, so a remote stylesheet silently left Arabic on
+   the WebView system font.
+   ========================================================================= */
+@font-face {
+  font-family: 'Cairo';
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url('/fonts/cairo-arabic.woff2') format('woff2');
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC, U+10E60-10E7E, U+1EE00-1EEF1;
+}
+@font-face {
+  font-family: 'Cairo';
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url('/fonts/cairo-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Cairo';
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url('/fonts/cairo-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* Arabic-only alias. Because its unicode-range covers Arabic codepoints and
+   nothing else, listing it FIRST in a stack hands Arabic to Cairo while Latin
+   and digits still fall through to the families behind it. The Terminal theme
+   needs this: a mono family installed on the machine carries Arabic glyphs, so
+   a plain `mono, Cairo` stack never reaches Cairo. */
+@font-face {
+  font-family: 'Cairo Arabic';
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url('/fonts/cairo-arabic.woff2') format('woff2');
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC, U+10E60-10E7E, U+1EE00-1EEF1;
+}
+
+/* =========================================================================
    Theme tokens
    Every colour in the app is expressed as `rgb(var(--<name>) / <alpha-value>)`
    (see tailwind.config.js), so switching `data-theme` on <html> re-themes
@@ -46,6 +93,7 @@
   --amber-950: 69 26 3;
 
   /* Positive (fuel / ok) */
+  --emerald-100: 209 250 229;
   --emerald-300: 110 231 183;
   --emerald-400: 52 211 153;
   --emerald-500: 16 185 129;
@@ -55,6 +103,7 @@
   --emerald-950: 2 44 34;
 
   /* Negative (alerts) */
+  --rose-100: 255 228 230;
   --rose-200: 254 205 211;
   --rose-300: 253 164 175;
   --rose-400: 251 113 133;
@@ -122,7 +171,9 @@
    surfaces). slate-900/950 are dual-use (page/card surfaces AND dark text
    on accent buttons), so those text roles get targeted overrides below. */
 [data-theme='light'] {
-  --app-font: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  /* Arabic keeps its typeface in every theme; "Light Minimal" changes colour
+     and weight, never the script. */
+  --app-font: var(--font-cairo);
 
   --slate-50: 255 255 255;
   --slate-100: 15 23 42;
@@ -139,8 +190,11 @@
   --gray-800: 226 232 240;
   --gray-900: 241 245 249;
 
-  --amber-200: 254 243 199;
-  --amber-300: 252 211 77;
+  /* amber-200/300 are only ever used as ACCENT TEXT (chips, labels, badges).
+     The default values are pale yellows that vanish on a white card, so the
+     light ramp pushes the low shades dark, exactly as it does for slate. */
+  --amber-200: 146 64 14;
+  --amber-300: 180 83 9;
   --amber-400: 180 83 9;
   --amber-500: 245 158 11;
   --amber-600: 217 119 6;
@@ -148,10 +202,15 @@
   --amber-900: 120 53 15;
   --amber-950: 254 243 199;
 
+  --emerald-100: 6 78 59;
+  --emerald-300: 4 120 87;
   --emerald-400: 5 150 105;
   --emerald-500: 4 120 87;
   --emerald-950: 209 250 229;
 
+  --rose-100: 76 5 25;
+  --rose-200: 159 18 57;
+  --rose-300: 190 18 60;
   --rose-400: 225 29 72;
   --rose-500: 225 29 72;
   --rose-950: 255 228 230;
@@ -180,10 +239,17 @@
 [data-theme='light'] .bg-slate-100 {
   background-color: rgb(241 245 249);
 }
+/* amber-500 is dual-use too: it must stay the bright amber fill/border for
+   buttons and chips, so only its TEXT role is pushed to the readable accent. */
+[data-theme='light'] .text-amber-500 {
+  color: rgb(180 83 9);
+}
 
 /* --- Terminal / Monospace: GitHub-dark green, hard edges --- */
 [data-theme='terminal'] {
-  --app-font: var(--font-mono);
+  /* 'Cairo Arabic' is first (and covers only Arabic codepoints), so Arabic gets
+     the real typeface while Latin, digits and the phosphor look stay mono. */
+  --app-font: 'Cairo Arabic', var(--font-mono);
 
   --slate-50: 201 209 217;
   --slate-100: 230 237 243;
@@ -230,6 +296,18 @@ body {
   -webkit-tap-highlight-color: transparent;
   user-select: none;
   overscroll-behavior-y: none;
+}
+
+/* =========================================================================
+   Typography guards
+   Cairo's Arabic ink box is taller than the Latin metrics the scale's leading
+   is built around (~1.75x the font size), and `truncate` clips with
+   overflow:hidden — so a single-line truncated heading silently shaves the
+   dots below Arabic letters. Only headings are widened here; chips and
+   buttons keep their leading because their height is part of the pill.
+   ========================================================================= */
+h1.truncate, h2.truncate, h3.truncate, h4.truncate {
+  line-height: 1.75;
 }
 
 /* Per-theme structural flourishes that go beyond colour remapping. */

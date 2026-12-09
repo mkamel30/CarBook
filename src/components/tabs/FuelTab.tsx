@@ -30,7 +30,7 @@ export const FuelTab: React.FC<FuelTabProps> = ({
         <div>
           <div className="flex items-center gap-2">
             <h2 className="text-base sm:text-lg font-bold text-slate-100">{t('fuel_title')}</h2>
-            <span className="text-[11px] font-mono bg-amber-500/15 text-amber-400 px-2 py-0.5 rounded-full font-bold">
+            <span className="text-xs font-mono bg-amber-500/15 text-amber-400 px-2 py-0.5 rounded-full font-bold">
               {fuelLogs.length}
             </span>
           </div>
@@ -91,12 +91,12 @@ export const FuelTab: React.FC<FuelTabProps> = ({
               <div className="flex items-center justify-between text-xs pt-0.5">
                 <div className="flex items-center gap-1.5 flex-wrap">
                   {log.litersPer100Km ? (
-                    <span className="inline-flex items-center text-[11px] font-bold font-mono bg-emerald-500/15 text-emerald-400 px-2.5 py-0.5 rounded-full border border-emerald-500/20">
+                    <span className="inline-flex items-center text-xs font-bold font-mono bg-emerald-500/15 text-emerald-400 px-2.5 py-0.5 rounded-full border border-emerald-500/20">
                       ⚡ {log.litersPer100Km} {t('unit_l_per_100km')}
                     </span>
                   ) : null}
                   <span
-                    className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${
+                    className={`text-xs px-2 py-0.5 rounded-full font-medium ${
                       log.isFullTank
                         ? 'bg-emerald-950/80 text-emerald-400 border border-emerald-800/50'
                         : 'bg-slate-800 text-slate-400'
@@ -173,7 +173,7 @@ export const FuelTab: React.FC<FuelTabProps> = ({
                         {log.litersPer100Km} {t('unit_l_per_100km')}
                       </span>
                     ) : (
-                      <span className="text-slate-500 text-[11px]">—</span>
+                      <span className="text-slate-500 text-xs">—</span>
                     )}
                   </td>
                   <td className="p-3">
@@ -187,7 +187,7 @@ export const FuelTab: React.FC<FuelTabProps> = ({
                   </td>
                   <td className="p-3">
                     <span
-                      className={`px-2 py-0.5 rounded text-[10px] ${
+                      className={`px-2 py-0.5 rounded text-xs ${
                         log.isFullTank ? 'bg-emerald-950 text-emerald-400' : 'bg-slate-800 text-slate-400'
                       }`}
                     >

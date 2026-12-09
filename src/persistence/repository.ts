@@ -841,9 +841,9 @@ export class StorageRepository {
 
   // App Settings — keyed per user. An empty userId writes/reads the global
   // (legacy default) row; per-user rows fall back to it when absent.
-  // NOTE: values are stored plaintext-at-rest; is_encrypted is recorded truthfully
-  // as false — nothing in this codebase encrypts app_settings, and overstating
-  // it on the column was misleading.
+  // The table itself stores values as given. `ai_api_key` is sealed by the caller
+  // (src/services/secretBox.ts) before it reaches here, and only those rows carry
+  // is_encrypted = 1; every other setting is not a secret and stays plainly false.
   async setSetting(key: string, value: string, isEncrypted = false, userId = ''): Promise<void> {
     const { client } = await this.getHandles();
     const now = new Date().toISOString();
@@ -855,9 +855,9 @@ export class StorageRepository {
     });
   }
 
-  async getSetting(key: string, userId?: string): Promise<string | null> {
+  async getSetting(key: string, userId?: string, opts?: { ownRowOnly?: boolean }): Promise<string | null> {
     const { client } = await this.getHandles();
-    if (userId) {
+    if (userId && !opts?.ownRowOnly) {
       // The user's own row wins; the global ('') row remains the legacy fallback.
       const res = await client.execute({
         sql: `SELECT value FROM app_settings
@@ -867,9 +867,11 @@ export class StorageRepository {
       });
       return res.rows.length > 0 ? (res.rows[0] as any).value as string : null;
     }
+    // `ownRowOnly` is what keeps another account's credential from being read as this
+    // caller's own: a member with no row of their gets nothing, not the admin's key.
     const res = await client.execute({
-      sql: `SELECT value FROM app_settings WHERE key = ? AND user_id = '' LIMIT 1`,
-      args: [key],
+      sql: `SELECT value FROM app_settings WHERE key = ? AND user_id = ? LIMIT 1`,
+      args: [key, userId && opts?.ownRowOnly ? userId : ''],
     });
     return res.rows.length > 0 ? (res.rows[0] as any).value as string : null;
   }

@@ -29,7 +29,7 @@ export const MaintenanceTab: React.FC<MaintenanceTabProps> = ({
         <div>
           <div className="flex items-center gap-2">
             <h2 className="text-base sm:text-lg font-bold text-slate-100">{t('maint_title')}</h2>
-            <span className="text-[11px] font-mono bg-amber-500/15 text-amber-400 px-2 py-0.5 rounded-full font-bold">
+            <span className="text-xs font-mono bg-amber-500/15 text-amber-400 px-2 py-0.5 rounded-full font-bold">
               {maintenanceLogs.length}
             </span>
           </div>
@@ -83,11 +83,11 @@ export const MaintenanceTab: React.FC<MaintenanceTabProps> = ({
                   {log.partsList.map((p: any, pIdx: number) => (
                     <span
                       key={pIdx}
-                      className="text-[11px] bg-slate-800/90 px-2.5 py-1 rounded-xl border border-slate-700/80 text-slate-200 flex items-center gap-1.5"
+                      className="text-xs bg-slate-800/90 px-2.5 py-1 rounded-xl border border-slate-700/80 text-slate-200 flex items-center gap-1.5"
                     >
                       <span className="font-medium">{p.name}</span>
                       <span
-                        className={`text-[9px] px-1.5 py-0.2 rounded font-semibold ${
+                        className={`text-xs px-1.5 py-0.2 rounded font-semibold ${
                           p.condition === 'new'
                             ? 'bg-emerald-500/20 text-emerald-300'
                             : 'bg-amber-500/20 text-amber-300'
@@ -105,9 +105,9 @@ export const MaintenanceTab: React.FC<MaintenanceTabProps> = ({
 
               {/* Workshop or Notes if present */}
               {(log.workshop || log.notes) && (
-                <div className="text-[11px] text-slate-400 bg-slate-950/70 p-2.5 rounded-xl border border-slate-800/70 flex items-center justify-between gap-2">
+                <div className="text-xs text-slate-400 bg-slate-950/70 p-2.5 rounded-xl border border-slate-800/70 flex items-center justify-between gap-2">
                   {log.workshop && <span className="font-medium text-slate-300">📍 {log.workshop}</span>}
-                  {log.notes && <span className="text-slate-400 truncate text-[10px]">{log.notes}</span>}
+                  {log.notes && <span className="text-slate-400 truncate text-xs">{log.notes}</span>}
                 </div>
               )}
 
@@ -115,11 +115,11 @@ export const MaintenanceTab: React.FC<MaintenanceTabProps> = ({
               <div className="flex items-center justify-between border-t border-slate-800/80 pt-2.5 text-xs">
                 <div>
                   <div className="flex items-baseline gap-1">
-                    <span className="text-[11px] text-slate-400">{t('maint_th_total')}:</span>
+                    <span className="text-xs text-slate-400">{t('maint_th_total')}:</span>
                     <span className="text-base font-bold font-mono text-amber-400">{log.totalCost}</span>
-                    <span className="text-[10px] text-slate-400">{t('unit_currency')}</span>
+                    <span className="text-xs text-slate-400">{t('unit_currency')}</span>
                   </div>
-                  <span className="text-[10px] text-slate-500 block">
+                  <span className="text-xs text-slate-500 block">
                     ({log.partsCost} {t('maint_parts_count')} + {log.laborCost} {t('maint_labor')})
                   </span>
                 </div>
@@ -180,7 +180,7 @@ export const MaintenanceTab: React.FC<MaintenanceTabProps> = ({
                         {log.partsList.map((p: any, pIdx: number) => (
                           <span
                             key={pIdx}
-                            className="text-[10px] bg-slate-800/80 px-1.5 py-0.5 rounded border border-slate-700 text-slate-300"
+                            className="text-xs bg-slate-800/80 px-1.5 py-0.5 rounded border border-slate-700 text-slate-300"
                           >
                             {p.name} ({p.condition === 'new' ? t('maint_cond_new') : t('maint_cond_used')} - {p.cost}{' '}
                             {t('unit_currency')})

@@ -170,7 +170,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <span>{t('nav_alerts')}</span>
             </div>
             {urgentCount > 0 && (
-              <span className="bg-rose-500 text-white font-bold text-[10px] px-1.5 py-0.5 rounded-full font-mono animate-pulse">
+              <span className="bg-rose-500 text-white font-bold text-xs px-1.5 py-0.5 rounded-full font-mono animate-pulse">
                 {urgentCount}
               </span>
             )}
@@ -263,7 +263,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   )}
                   <div className="min-w-0">
                     <div className="text-xs text-slate-200 font-semibold truncate">{currentUser.name}</div>
-                    <div className="text-[10px] text-slate-400 truncate">{currentUser.email}</div>
+                    <div className="text-xs text-slate-400 truncate">{currentUser.email}</div>
                   </div>
                 </div>
                 <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />

@@ -313,7 +313,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             </h2>
           </div>
           <span
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border ${
               currentUser
                 ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
                 : 'bg-slate-800 text-slate-400 border-slate-700'
@@ -385,7 +385,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             device is server-backed. Amber while anything is at risk, emerald
             once the server copy is confirmed. */}
         <div
-          className={`text-[11px] leading-relaxed rounded-lg border px-3 py-2 flex items-start gap-2 ${
+          className={`text-xs leading-relaxed rounded-lg border px-3 py-2 flex items-start gap-2 ${
             safetyWarn
               ? 'bg-amber-950/40 border-amber-800/60 text-amber-300'
               : 'bg-emerald-950/40 border-emerald-800/60 text-emerald-300'
@@ -410,7 +410,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         </button>
 
         {!currentUser && (
-          <p className="text-[11px] text-slate-500">
+          <p className="text-xs text-slate-500">
             {t('set_backup_login_first')}
           </p>
         )}
@@ -429,7 +429,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
 
             {backupPreview && (
               <div className="space-y-3 bg-slate-900/70 border border-slate-800 p-3 rounded-lg">
-                <div className="text-[11px] text-slate-400 font-mono">
+                <div className="text-xs text-slate-400 font-mono">
                   {backupPreview.exportedAt ? backupPreview.exportedAt.slice(0, 10) : '—'} ·{' '}
                   {BACKUP_TABLES.map(([key, labelKey]) => `${t(labelKey)}: ${backupPreview.counts[key] ?? 0}`).join(' · ')}
                 </div>
@@ -450,7 +450,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                       <span className={`block text-xs font-bold ${restoreMode === m ? 'text-amber-400' : 'text-slate-200'}`}>
                         {m === 'merge' ? t('set_backup_merge_title') : t('set_backup_replace_title')}
                       </span>
-                      <span className="block text-[11px] text-slate-400 leading-snug mt-0.5">
+                      <span className="block text-xs text-slate-400 leading-snug mt-0.5">
                         {m === 'merge' ? t('set_backup_merge_desc') : t('set_backup_replace_desc')}
                       </span>
                     </button>
@@ -458,7 +458,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                 </div>
 
                 {restoreMode === 'replace' && (
-                  <label className="flex items-start gap-2 text-[11px] text-rose-300 leading-snug">
+                  <label className="flex items-start gap-2 text-xs text-rose-300 leading-snug">
                     <input
                       type="checkbox"
                       checked={replaceArmed}
@@ -471,7 +471,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                   </label>
                 )}
 
-                {backupError && <div className="text-[11px] text-rose-400">{backupError}</div>}
+                {backupError && <div className="text-xs text-rose-400">{backupError}</div>}
 
                 <button
                   type="button"
@@ -566,7 +566,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                     </span>
                     {active && <Check className="w-4 h-4 text-amber-400 shrink-0" />}
                   </span>
-                  <span className="block text-[11px] text-slate-400 leading-snug mt-0.5">{th.description}</span>
+                  <span className="block text-xs text-slate-400 leading-snug mt-0.5">{th.description}</span>
                 </span>
               </button>
             );
@@ -613,7 +613,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           </div>
 
           {geoMsg && (
-            <div className="text-[11px] text-emerald-400 bg-emerald-950/30 p-2 rounded border border-emerald-900/40 flex items-center gap-1.5">
+            <div className="text-xs text-emerald-400 bg-emerald-950/30 p-2 rounded border border-emerald-900/40 flex items-center gap-1.5">
               <Check className="w-3.5 h-3.5" />
               <span>{t('detect_fuel_prices_success')}: <strong>{geoMsg}</strong></span>
             </div>
@@ -651,7 +651,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                     setSettings({ ...settings, fuelTypes: updated });
                   }}
                 />
-                <span className="text-[11px] text-slate-400 shrink-0 whitespace-nowrap">
+                <span className="text-xs text-slate-400 shrink-0 whitespace-nowrap">
                   {t('unit_currency')}/{t('unit_liter')}
                 </span>
               </div>
@@ -700,7 +700,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             <h2 className="text-sm font-bold text-slate-100">{t('notif_title')}</h2>
           </div>
           <span
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border ${
               notifStatus.permission === 'granted'
                 ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
                 : 'bg-amber-500/15 text-amber-400 border-amber-500/30'
@@ -756,7 +756,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             <Settings className="w-5 h-5 text-amber-500" />
             <h2 className="text-sm font-bold text-slate-100">{t('set_ai_title')}</h2>
           </div>
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
             {t('set_ai_badge')}
           </span>

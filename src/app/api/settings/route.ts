@@ -3,16 +3,17 @@ import { StorageRepository } from '@/persistence/repository';
 import { resolveAiConfig } from '@/services/aiOrchestrator';
 import { authErrorResponse, requireUser } from '@/services/authz';
 import { getFuelPresetsByCountry } from '@/services/geoPricing';
+import { isSealed, maskSecret, openSecret, sealSecret } from '@/services/secretBox';
 
 export async function GET(req: NextRequest) {
   try {
     const user = requireUser(req);
     const repo = new StorageRepository();
-    // aiConfig reflects this user's BYOK row when present (userId is additive;
-    // without it resolveAiConfig behaves like the old global-only read).
+    // The caller's own credential row only. Reading the legacy global row here reported
+    // the admin's key back to every signed-in account as if it were theirs, and pushed
+    // their questions through it.
     const aiConfig = await resolveAiConfig(repo, user.id);
-    // Per-user settings first, legacy global row as fallback (see repository).
-    const userApiKey = await repo.getSetting('ai_api_key', user.id);
+    const ownKey = openSecret(await repo.getSetting('ai_api_key', user.id, { ownRowOnly: true }));
     const fuelTypesRaw = await repo.getSetting('fuel_types', user.id);
     // Single source of truth: the official geoPricing country presets, so the
     // server fallback can never drift from the client defaults again.
@@ -23,11 +24,13 @@ export async function GET(req: NextRequest) {
       success: true,
       data: {
         provider: aiConfig.provider,
-        hasApiKey: Boolean(userApiKey),
-        maskedApiKey: userApiKey ? `${userApiKey.slice(0, 4)}...${userApiKey.slice(-4)}` : null,
+        hasApiKey: Boolean(ownKey),
+        maskedApiKey: maskSecret(ownKey),
         isServerManaged: aiConfig.isServerManaged,
-        hasServerKey: aiConfig.hasKey && aiConfig.isServerManaged,
-        isAiReady: true,
+        // Booleans only: which credentials exist, never what they are (Core Rule #5).
+        // The pool counts because a server-managed answer may come from any tier in it.
+        hasServerKey: (aiConfig.hasKey && aiConfig.isServerManaged) || (aiConfig.pool?.length ?? 0) > 0,
+        isAiReady: Boolean(aiConfig.apiKey) || (aiConfig.pool?.length ?? 0) > 0,
         fuelTypes,
       },
     });
@@ -51,9 +54,12 @@ export async function POST(req: NextRequest) {
       await repo.setSetting('ai_provider', provider);
     }
     if (apiKey !== undefined) {
-      // Stored per user. NOTE: plaintext-at-rest in app_settings — is_encrypted is
-      // deliberately false; nothing here encrypts, and claiming otherwise was cosmetic.
-      await repo.setSetting('ai_api_key', apiKey, false, user.id);
+      // Sealed at rest with AES-256-GCM (src/services/secretBox.ts) and stored against
+      // the caller's own row, so `is_encrypted = 1` is a statement the data supports.
+      // An empty string clears the row instead of sealing a blank.
+      const value = String(apiKey || '').trim();
+      const sealed = value ? sealSecret(value) : '';
+      await repo.setSetting('ai_api_key', sealed, isSealed(sealed), user.id);
     }
     if (fuelTypes !== undefined) {
       await repo.setSetting('fuel_types', JSON.stringify(fuelTypes), false, user.id);

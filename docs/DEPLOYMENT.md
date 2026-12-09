@@ -38,17 +38,39 @@ Next.js reads `.env`, then `.env.production` when `NODE_ENV=production`, then re
 | Variable | Required | Default | Purpose |
 | :--- | :--- | :--- | :--- |
 | `JWT_SECRET` | **Yes, in production** | dev-only fallback | Signs session and device tokens. `getJwtSecret()` **throws** under `NODE_ENV=production` if unset — and it throws at *request* time, so the app boots and renders fine, then every auth route answers `500`. Outside production it falls back to a fixed `carbook_jwt_dev_only_secret` string, which must never be what a live host relies on. Changing it invalidates all sessions. |
+| `CARBOOK_SETTINGS_SECRET` | No | derived from `JWT_SECRET` | scrypt input for the AES-256-GCM box that seals a member's `ai_api_key` row at rest (`src/services/secretBox.ts`). Changing it makes already-sealed keys unreadable, which degrades to "no key configured" for that member — it does not log anyone out. |
 | `CARBOOK_DB_PATH` | Recommended | `./car_maintenance.db` | Absolute path to the SQLite file. Set it to somewhere outside the checkout so a redeploy cannot touch live data. |
 | `APP_ORIGIN` | Behind a proxy | inferred | Canonical public origin. Without it the post-login redirect is built from `x-forwarded-host`, and trusting a client-supplied host header is how open redirects happen. |
 | `GOOGLE_CLIENT_ID` | For sign-in | — | OAuth client id. |
 | `GOOGLE_CLIENT_SECRET` | For sign-in | — | OAuth client secret. |
 | `GOOGLE_REDIRECT_URI` | For sign-in | inferred | Must match a registered Authorized redirect URI **byte for byte**, scheme and path included. |
-| `SERVER_GEMINI_API_KEY` | No | — | Server-managed Google AI Studio key. `GEMINI_API_KEY` is accepted as an alias. |
-| `SERVER_OPENROUTER_API_KEY` | No | — | Server-managed OpenRouter key. `OPENROUTER_API_KEY` is accepted as an alias. |
+| `SERVER_GEMINI_API_KEY` | No | — | Server-managed Google AI Studio key. `GEMINI_API_KEY` and `CARBOOK_GEMINI_API_KEY` are accepted aliases. |
+| `SERVER_OPENROUTER_API_KEY` | No | — | Server-managed OpenRouter key. `OPENROUTER_API_KEY` and `CARBOOK_OPENROUTER_POOL_KEY` are accepted aliases. |
+| `SERVER_NVIDIA_API_KEY` | No | — | NVIDIA NIM key (`nvapi-…`), an OpenAI-compatible endpoint. `NVIDIA_API_KEY` / `CARBOOK_NVIDIA_API_KEY` are aliases. |
+| `SERVER_ZAI_API_KEY` | No | — | Z.AI (GLM) key. `ZAI_API_KEY` / `CARBOOK_ZAI_API_KEY` are aliases. |
+| `SERVER_<PROVIDER>_MODELS` | No | measured defaults | Comma-separated model list per provider (`SERVER_GEMINI_MODELS`, `SERVER_NVIDIA_MODELS`, `SERVER_OPENROUTER_MODELS`, `SERVER_ZAI_MODELS`); first entry is dialled first. Use it when a provider rotates an id out. |
+| `AI_POOL_MAX_TARGETS` | No | `6` | Cap on the failover pool below. Every target costs its own silence deadline, so more targets means a longer worst case. |
+| `AI_GEMINI_MODEL` | No | `gemini-flash-lite-latest` | The Gemini id used outside the pool, when the alias rotates again. |
 | `AI_TIMEOUT_MS` | No | `30000` | Per-request deadline for outgoing AI calls. |
+| `AI_DOCTOR_TIMEOUT_MS` | No | `15000` | Deadline for the one-shot (JSON) doctor answer. Two models are tried, so the worst case is ~31 s instead of the old 91.5 s. |
+| `AI_DOCTOR_FIRST_TEXT_MS` | No | `12000` | Streaming only: how long a model may stay silent before it is abandoned for the next one. Silence, not total time, is what made the doctor feel broken. |
+| `AI_DOCTOR_STREAM_TOTAL_MS` | No | `45000` | Streaming only: hard ceiling on one streamed doctor answer. |
+| `AI_DOCTOR_MAX_TOKENS` | No | `700` | Output cap for the doctor (both forms). Generation time is linear in output length, so the cap is the single biggest latency lever. |
 | `CARBOOK_SERVER_URL` | **Android builds only** | the sslip.io default in `capacitor.config.ts` | Read at **build/`cap sync` time** by `capacitor.config.ts` to set the Capacitor WebView's `server.url` — it is baked into the APK, not looked up at runtime. Keep it in sync with the `server_url` string resource in `android/app/src/main/res/values/config.xml` that `MainActivity` uses for the auth deep link. |
 
 With no AI key the app does not degrade to nothing: it falls back to the preseeded automotive database, the official specs cache (AI-derived rows are scoped to their owner), and clearly-labelled heuristics.
+
+### The AI credential pool and failover
+
+No single free credential can carry the doctor. Measured on the reference server on 2026-12-09: OpenRouter's free tier answers 429 for the `google/gemma-4-*` slugs from that datacenter, `meta-llama/llama-3.3-70b-instruct:free` is 404, Gemini retired the id this code used to hardcode (`gemini-1.5-flash` → 404), and NVIDIA's `nemotron-3.5-lightning-30b-a3b` spends the entire token budget on `reasoning_content` and returns an empty answer. So the doctor dials a flat, ordered list of `(credential, model)` pairs and moves to the next one whenever the current one is silent, rejected, or says nothing (`resolveAiTargets()` in `src/services/ai.ts`, list built in `src/services/aiPool.ts`).
+
+Order is by measured answer latency, not provider prestige: **gemini → nvidia → openrouter → zai**. Only providers whose key is present in the environment contribute targets. Two rules keep the pool honest:
+
+- **A member's own key stays theirs.** A per-user `app_settings.ai_api_key` row is read for that user alone and is *not* joined by server credentials — otherwise the owner's quota would be spent answering on another user's behalf. A member with no row of their own is served by the environment pool (never by another account's key), and the legacy global row is consulted only as the last resort on a deployment that has no environment keys at all. The one exception inside tier 1: if a member's row holds a key the server already manages — which is how an owner's own pasted key usually looks — the pool is used instead, because that row is server config wearing a user row.
+- **Keys are sealed at rest.** `ai_api_key` is the only setting that is a credential, so it is the only one encrypted: AES-256-GCM under `CARBOOK_SETTINGS_SECRET` (falling back to a scrypt of `JWT_SECRET`), written with `is_encrypted = 1` truthfully. Rows written before this are still readable and are re-sealed on the next resolve, so no migration has to touch live credentials. If `JWT_SECRET` itself is the source and it rotates, sealed rows read as "no key configured".
+- **Nothing secret is logged.** Only `label` (`provider:model`) reaches logs or the client's progress events; keys come from the environment and never appear in a bundle, a log line, or a prompt.
+
+Two non-obvious request-shape facts are encoded in `src/services/ai.ts` and pinned by `tests/aiPool.test.ts`: the OpenRouter host needs `reasoning: { effort: 'none' }` or the free nemotron models stream reasoning instead of an answer, and that key **must not** be sent to NVIDIA (it rejects the request body). `GET /api/settings` reports `hasServerKey` / `isAiReady` from the pool, so a deployment that is configured purely by `SERVER_*_MODELS` + env keys still shows as ready.
 
 `.env.example` in the repository root is the canonical annotated copy of the runtime variables in this table; `CARBOOK_SERVER_URL` is build-time only (§ Android) and deliberately absent from it.
 
@@ -108,6 +130,29 @@ WantedBy=multi-user.target
 
 The `-` in `EnvironmentFile=-` means "do not fail if this file is absent".
 
+### Feeding the AI credential pool
+
+The pool is read from the process environment, so the file the unit already points at is the whole wiring — no drop-in, no unit edit:
+
+```bash
+sudo install -m 600 -o root -g root /dev/null /var/www/carbook/.env
+sudo tee -a /var/www/carbook/.env > /dev/null <<'EOF'
+CARBOOK_GEMINI_API_KEY=<AIza…>
+CARBOOK_NVIDIA_API_KEY=<nvapi-…>
+CARBOOK_OPENROUTER_POOL_KEY=<sk-or-v1-…>
+EOF
+sudo systemctl restart carbook.service
+```
+
+Verify with **names only** — `systemctl show -p Environment` and `cat`-ing the file both print secret values into shell history and into any log or transcript they reach:
+
+```bash
+PID=$(sudo systemctl show carbook.service -p MainPID --value)   # Next rewrites argv, so pgrep cannot find it
+sudo tr '\0' '\n' < /proc/$PID/environ | cut -d= -f1 | grep -E 'CARBOOK_|SERVER_|AI_' | sort
+```
+
+`GET /api/settings` then reports `hasServerKey` / `isAiReady` as booleans, which is the client-visible proof that a pool exists without exposing it.
+
 ```bash
 sudo systemctl daemon-reload
 sudo systemctl enable --now carbook.service
@@ -165,6 +210,8 @@ Two headers matter more than they look:
 
 - **`X-Forwarded-Proto`** — without it the app cannot tell it is behind TLS, and the production session cookie is `secure`, so it is never sent and every request looks anonymous.
 - **`X-Forwarded-Host`** — without it the inferred redirect URI points at `127.0.0.1:3070`. Setting `APP_ORIGIN` and `GOOGLE_REDIRECT_URI` explicitly removes the inference entirely, which is the better fix.
+
+No extra nginx work is needed for the streamed AI-doctor answer (`POST /api/ai/doctor` with `Accept: text/event-stream`): the route itself sends `X-Accel-Buffering: no`, which is what stops this `location /` from buffering the stream, and `proxy_read_timeout 300s` already exceeds the 45 s `AI_DOCTOR_STREAM_TOTAL_MS` ceiling. Do not add `proxy_buffering off` globally — it would also buffer-bypass every ordinary response.
 
 ---
 
@@ -248,6 +295,15 @@ curl -sS https://carbook.example.com/api/auth/me
 
 # 6. The database is the one you meant
 sqlite3 "$CARBOOK_DB_PATH" 'SELECT COUNT(*) FROM vehicles;'
+
+# 7. The build you deployed is the build that is running
+#    An unauthenticated probe of /api/ai/doctor answers 401 JSON in BOTH the old and the
+#    new build, so it cannot tell you which code is live. The compiled route can:
+grep -rl 'text/event-stream' /var/www/carbook/.next/server/app/api/ai/doctor/ 2>/dev/null | wc -l
+#    0 (or no match) = the deployed build still has no streaming form.
+PID=$(sudo systemctl show carbook.service -p MainPID --value)
+sudo tr '\0' '\n' < /proc/$PID/environ | cut -d= -f1 | grep -cE '^(SERVER|CARBOOK)_(GEMINI|NVIDIA|OPENROUTER|ZAI)_|CARBOOK_OPENROUTER_POOL_KEY'
+#    0 = the pool has no credentials, so the doctor runs on the legacy DB row alone.
 ```
 
 Step 5 is the one people skip and regret. A missing `JWT_SECRET` does not stop the service, does not show in the logs at boot, and does not break any page — it breaks sign-in, silently, once someone tries it.

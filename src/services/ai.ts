@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import type { AiTarget } from './aiPool';
+import { OPENAI_COMPATIBLE_ENDPOINTS } from './aiPool';
 import { AiAnswerLang, DEFAULT_AI_LANG, DOCTOR_FRAMING } from './aiLang';
 
 export const aiProposalItemSchema = z.object({
@@ -42,6 +44,14 @@ export interface AILookupConfig {
   provider: 'gemini' | 'openrouter';
   customEndpoint?: string;
   model?: string;
+  /**
+   * Ordered alternates the caller may fall over to when this credential's own
+   * answer fails. Only ever populated for server-managed configs: a user who
+   * pasted their own key gets their key and nobody else's quota (Core Rule #5).
+   */
+  pool?: AiTarget[];
+  /** Set only when `pool` holds server-owned credentials this caller may spend. */
+  allowPoolFallback?: boolean;
 }
 
 /**
@@ -84,15 +94,123 @@ export const vehicleManualSpecsSchema = z.object({
 
 export type VehicleManualSpecs = z.infer<typeof vehicleManualSpecsSchema>;
 
+/**
+ * Free-tier OpenRouter models, chosen per job rather than per accident.
+ *
+ * The doctor is interactive, so it gets the highest-throughput free models:
+ * Nemotron 3.5 Lightning is 3B-active-of-30B and Gemma 4 26B is 3.8B-active
+ * MoE, both several times quicker to first token than a 550B dense/55B-active
+ * model. Manual and schedule lookups run once per vehicle and are cached, so
+ * they keep the heavyweight list. Receipt extraction must see the image, so it
+ * is restricted to the vision-capable entries — the text-only Nemotron models
+ * silently drop an `image_url` part.
+ *
+ * Verified against https://openrouter.ai/api/v1/models on 2026-12-09: every id
+ * below exists and prices prompt/completion at 0.
+ */
+/**
+ * OpenRouter's own fast list. Re-checked on the production server on 2026-12-09:
+ * both `google/gemma-4-*` slugs answer 429 "Provider returned error" from that
+ * datacenter (3 of 3 tries) and `meta-llama/llama-3.3-70b-instruct:free` is 404
+ * "unavailable for free", so cross-provider failover — not a longer list here —
+ * is what carries the doctor when lightning is throttled.
+ */
+export const DOCTOR_MODELS = [
+  'nvidia/nemotron-3.5-lightning:free',
+  'nvidia/nemotron-3-ultra-550b-a55b:free',
+];
+
+export const VISION_MODELS = ['google/gemma-4-31b-it:free', 'google/gemma-4-26b-a4b-it:free'];
+
 export const OPENROUTER_MODELS = [
   'nvidia/nemotron-3-ultra-550b-a55b:free',
   'nvidia/nemotron-3.5-lightning:free',
   'google/gemma-4-31b-it:free',
-  'meta-llama/llama-3.3-70b-instruct:free',
+  'google/gemma-4-26b-a4b-it:free',
 ];
 
 const MAX_AI_ATTEMPTS = 3;
 const AI_TIMEOUT_MS = Number(process.env.AI_TIMEOUT_MS) || 30_000;
+
+/**
+ * The interactive budget. A doctor answer that arrives late is worse than the
+ * rule-based engine that arrives now, so the streaming path gets one short
+ * deadline per model instead of the batch path's three long ones.
+ */
+const DOCTOR_TIMEOUT_MS = Number(process.env.AI_DOCTOR_TIMEOUT_MS) || 15_000;
+export const DOCTOR_ATTEMPTS = 2;
+/** Keeps free-tier replies to roughly a page: generation time is linear in it. */
+export const DOCTOR_MAX_TOKENS = Number(process.env.AI_DOCTOR_MAX_TOKENS) || 700;
+
+/**
+ * Streaming budgets. `DOCTOR_STREAM_TOTAL_MS` is the hard ceiling on one streamed
+ * answer; `DOCTOR_FIRST_TEXT_MS` is how long a model may stay silent before the
+ * orchestrator abandons it for the next one. Silence is the failure mode that
+ * made the old one-shot call feel broken, so the deadline is on the first
+ * characters, not on the whole reply.
+ */
+export const DOCTOR_STREAM_TOTAL_MS = Number(process.env.AI_DOCTOR_STREAM_TOTAL_MS) || 45_000;
+export const DOCTOR_FIRST_TEXT_MS = Number(process.env.AI_DOCTOR_FIRST_TEXT_MS) || 12_000;
+
+/**
+ * The flat, ordered list of `(credential, model)` pairs the doctor may dial.
+ *
+ * Server-managed configs lead with the measured-fastest pool and keep their own
+ * model list behind it, because one credential cannot be trusted to answer: on the
+ * production box OpenRouter's free tier 429s the gemma slugs and Gemini has rotated
+ * model ids out. A user's own key is deliberately left alone — falling over to a
+ * server credential after exhausting the key *they* supplied would bill the owner
+ * for their requests.
+ */
+export function resolveAiTargets(config: AILookupConfig): AiTarget[] {
+  if (!config.apiKey) return config.pool ? config.pool.slice() : [];
+  // Model ids are provider-specific: the OpenRouter slugs below are not valid Gemini
+  // model names, so a Gemini config rotates over its own pair instead.
+  const models = config.model
+    ? [config.model]
+    : config.provider === 'gemini'
+      ? GEMINI_FALLBACK_MODELS
+      : DOCTOR_MODELS;
+  const own: AiTarget[] = models.map((model) => ({
+    label: `${config.provider}:${model}`,
+    provider: config.provider,
+    apiKey: config.apiKey!,
+    model,
+    ...(config.customEndpoint ? { customEndpoint: config.customEndpoint } : {}),
+  }));
+  if (!config.allowPoolFallback) return dedupeTargets(own);
+  return dedupeTargets([...(config.pool || []), ...own]);
+}
+
+function dedupeTargets(targets: AiTarget[]): AiTarget[] {
+  const seen = new Set<string>();
+  const out: AiTarget[] = [];
+  for (const target of targets) {
+    // The pool states the OpenRouter URL explicitly while a config's own list leaves
+    // it implicit; both dial the same host, so they must collapse to one attempt.
+    const host =
+      target.customEndpoint && target.customEndpoint !== OPENAI_COMPATIBLE_ENDPOINTS.openrouter
+        ? target.customEndpoint
+        : '';
+    const key = `${target.provider}|${host}|${target.model}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(target);
+  }
+  return out;
+}
+
+/** One attempt's config: same shape as the caller's, dialed at a specific pair. */
+export function configForTarget(config: AILookupConfig, target: AiTarget): AILookupConfig {
+  return {
+    ...config,
+    provider: target.provider,
+    apiKey: target.apiKey,
+    model: target.model,
+    customEndpoint: target.customEndpoint,
+    pool: undefined,
+  };
+}
 
 /**
  * A failure that will repeat identically on every retry (bad credentials,
@@ -236,11 +354,46 @@ export function assertSafeEndpoint(endpoint: string): URL {
   return url;
 }
 
+/**
+ * Google retired the model ids this file used to hardcode: `gemini-1.5-flash` and
+ * `gemini-2.0-flash` both answer 404 NOT_FOUND to the v1beta API, and
+ * `gemini-2.5-flash-lite` is 404 "no longer available" too. Verified against the
+ * live v1beta/models list on the production server on 2026-12-09, where
+ * `gemini-flash-lite-latest` and `gemini-2.5-flash` are the ids that return 200.
+ * `AI_GEMINI_MODEL` overrides it when Google rotates the alias again.
+ */
+export const GEMINI_MODEL = process.env.AI_GEMINI_MODEL || 'gemini-flash-lite-latest';
+export const GEMINI_FALLBACK_MODELS = ['gemini-flash-lite-latest', 'gemini-2.5-flash'];
+/** Image-capable Gemini ids, for the receipt/odometer path on a Google credential. */
+export const GEMINI_VISION_MODELS = ['gemini-2.5-flash'];
+
+function geminiModel(config: AILookupConfig): string {
+  return config.model || GEMINI_MODEL;
+}
+
+function geminiUrl(config: AILookupConfig, method: string, query: string): string {
+  const base = config.customEndpoint?.replace(/:generateContent.*$/, '') ||
+    'https://generativelanguage.googleapis.com/v1beta/models';
+  return `${base}/${geminiModel(config)}:${method}${query}`;
+}
+
 function resolveEndpoint(config: AILookupConfig): string {
   if (config.provider === 'openrouter') {
     return config.customEndpoint || 'https://openrouter.ai/api/v1/chat/completions';
   }
-  return `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${encodeURIComponent(config.apiKey!)}`;
+  // The key travels in the query string here because that is the v1beta form this
+  // service has always used; assertSafeEndpoint rejects URL-embedded credentials
+  // for custom endpoints, so pooled keys stay out of logged URLs.
+  return geminiUrl(config, 'generateContent', `?key=${encodeURIComponent(config.apiKey!)}`);
+}
+
+/**
+ * Gemini's SSE form of the same call. `alt=sse` is what makes the response a
+ * `data:` stream instead of one JSON body produced at the end.
+ */
+function resolveStreamEndpoint(config: AILookupConfig): string {
+  if (config.provider === 'openrouter') return resolveEndpoint(config);
+  return geminiUrl(config, 'streamGenerateContent', `?alt=sse&key=${encodeURIComponent(config.apiKey!)}`);
 }
 
 /** POST with a deadline, and never follow a redirect — that would replay the bearer key to another host. */
@@ -249,13 +402,17 @@ async function postToProvider(
   headers: Record<string, string>,
   body: string,
   fetchFn: typeof fetch,
+  timeoutMs: number = AI_TIMEOUT_MS,
+  signal?: AbortSignal,
 ): Promise<Response> {
   const res = await fetchFn(endpoint, {
     method: 'POST',
     headers,
     body,
     redirect: 'manual',
-    signal: AbortSignal.timeout(AI_TIMEOUT_MS),
+    // The caller's controller is what makes a streamed answer cancellable
+    // mid-body; the deadline alone only caps the total.
+    signal: signal ? AbortSignal.any([AbortSignal.timeout(timeoutMs), signal]) : AbortSignal.timeout(timeoutMs),
   });
 
   if (res.status >= 300 && res.status < 400) {
@@ -272,6 +429,17 @@ async function postToProvider(
   return res;
 }
 
+/**
+ * True for the OpenRouter API itself (not the other OpenAI-compatible hosts in the
+ * pool, which reject the `reasoning` request key).
+ */
+function isOpenRouterHost(config: AILookupConfig): boolean {
+  return (
+    config.provider === 'openrouter' &&
+    (!config.customEndpoint || config.customEndpoint.startsWith(OPENAI_COMPATIBLE_ENDPOINTS.openrouter))
+  );
+}
+
 function authHeaders(config: AILookupConfig): Record<string, string> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (config.provider === 'openrouter') {
@@ -285,25 +453,51 @@ function authHeaders(config: AILookupConfig): Record<string, string> {
 /**
  * Runs `task`, rotating to the next model on a retryable failure. The API key is
  * checked up front so a missing key costs one attempt, not three.
+ *
+ * `models`/`attempts` default to the batch budget; interactive callers pass the
+ * fast list and a smaller budget so a slow free model cannot dominate the wait.
  */
-async function withAiRetries<T>(label: string, config: AILookupConfig, task: (model: string) => Promise<T>): Promise<T> {
+/**
+ * A rotation list is only usable if it belongs to the provider being dialed. The pool
+ * can hand a Gemini credential to a batch call (`lookupFullVehicleManual`, specs) whose
+ * default list is OpenRouter slugs, and every one of those ids is 404 on the Google API —
+ * so the list is swapped for Gemini's own ids here rather than at each call site.
+ * Image requests state their own list at the call site instead of inferring it, because
+ * a text-only model silently answers from the prompt alone and reports a plausible
+ * number for a receipt it never read.
+ */
+export function modelsForProvider(config: AILookupConfig, models: string[]): string[] {
+  if (config.provider !== 'gemini') return models;
+  if (models.some((m) => m.startsWith('gemini-'))) return models;
+  if (config.model) return [config.model];
+  return GEMINI_FALLBACK_MODELS;
+}
+
+async function withAiRetries<T>(
+  label: string,
+  config: AILookupConfig,
+  task: (model: string) => Promise<T>,
+  models: string[] = OPENROUTER_MODELS,
+  attempts: number = MAX_AI_ATTEMPTS,
+): Promise<T> {
   if (!config.apiKey) throw new NonRetryableAiError('API key is not configured');
+  const list = modelsForProvider(config, models);
   let lastError: any = null;
 
-  for (let attempt = 0; attempt < MAX_AI_ATTEMPTS; attempt++) {
-    const rotatingModel = OPENROUTER_MODELS[attempt % OPENROUTER_MODELS.length];
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const rotatingModel = list[attempt % list.length];
     try {
       return await task(config.model || rotatingModel);
     } catch (err: any) {
       if (err instanceof NonRetryableAiError) throw err;
       lastError = err;
-      if (attempt < MAX_AI_ATTEMPTS - 1) {
+      if (attempt < attempts - 1) {
         await new Promise((r) => setTimeout(r, 500 * (attempt + 1)));
       }
     }
   }
 
-  throw new Error(`${label} failed after ${MAX_AI_ATTEMPTS} attempts: ${lastError?.message || 'Unknown error'}`);
+  throw new Error(`${label} failed after ${attempts} attempts: ${lastError?.message || 'Unknown error'}`);
 }
 
 /**
@@ -381,27 +575,24 @@ Arabic is the primary value; every *En field is the English rewrite of the SAME 
 }
 
 /**
- * AI Car Doctor Diagnosis & Consultation
+ * Vehicle + complaint → the one doctor prompt, shared by the one-shot call and
+ * the streaming call so the two can never drift apart.
  */
-export async function askAiCarDoctor(
+function buildDoctorPrompt(
   vehicle: { make: string; model: string; year: number; engineCc?: string | null; currentOdometer: number },
   userQuery: string,
-  recentMaintenance: any[] = [],
-  config: AILookupConfig,
-  fetchFn = fetch,
-  engineCc?: string | null,
-  lang: AiAnswerLang = DEFAULT_AI_LANG
-): Promise<string> {
+  recentMaintenance: any[],
+  framing: (typeof DOCTOR_FRAMING)[AiAnswerLang],
+): string {
   // The instruction block is English for every language and only the required
   // ANSWER language varies: one prompt to maintain, and Arabic behaviour is
   // unchanged (it was always "answer in Arabic"). The history lines are labelled
   // in the answer language so a Polish/English reply is not quoting Arabic rows.
-  const framing = DOCTOR_FRAMING[lang];
   const maintSummary = (recentMaintenance || []).slice(0, 5).map(m =>
     `- ${m.serviceDate}: ${m.title}${framing.atOdometer} ${m.odometer} ${framing.km}`
   ).join('\n') || framing.noHistory;
 
-  const prompt = `You are a certified automotive maintenance engineer acting as a personal technical advisor.
+  return `You are a certified automotive maintenance engineer acting as a personal technical advisor.
 Current user vehicle data:
 - Make and model: ${vehicle.make} ${vehicle.model} (${vehicle.year})${vehicle.engineCc ? ` - ${framing.engineCapacity}: ${vehicle.engineCc}` : ''}
 - ${framing.odometer}: ${vehicle.currentOdometer.toLocaleString()} ${framing.km}
@@ -416,7 +607,28 @@ Required:
 2. Give concrete practical advice: what should the technician check first, and is the car safe to drive or must it stop immediately?
 3. List the part numbers or specifications of any parts likely to be replaced.
 
-${framing.answerInstruction} Use a clear, direct engineering style with formatted bullet points.`;
+Stay inside 200 words. ${framing.answerInstruction} Use a clear, direct engineering style with formatted bullet points.`;
+}
+
+/**
+ * AI Car Doctor Diagnosis & Consultation — one-shot form, kept for clients that
+ * cannot read a stream (every APK built before streaming shipped parses JSON).
+ */
+export async function askAiCarDoctor(
+  vehicle: { make: string; model: string; year: number; engineCc?: string | null; currentOdometer: number },
+  userQuery: string,
+  recentMaintenance: any[] = [],
+  config: AILookupConfig,
+  fetchFn = fetch,
+  engineCc?: string | null,
+  lang: AiAnswerLang = DEFAULT_AI_LANG
+): Promise<string> {
+  const framing = DOCTOR_FRAMING[lang];
+  const prompt = buildDoctorPrompt(vehicle, userQuery, recentMaintenance, framing);
+
+  // A pinned model means the caller (the orchestrator's failover loop) already
+  // chose this pair, so retrying it identically would only double the wait.
+  const attempts = config.model ? 1 : DOCTOR_ATTEMPTS;
 
   return withAiRetries('Doctor query', config, async (currentModel) => {
     const endpoint = resolveEndpoint(config);
@@ -427,18 +639,144 @@ ${framing.answerInstruction} Use a clear, direct engineering style with formatte
         ? JSON.stringify({
             model: currentModel,
             messages: [{ role: 'user', content: prompt }],
+            max_tokens: DOCTOR_MAX_TOKENS,
+            // OpenRouter's nemotron free tier thinks in the same budget as its
+            // answer, so a capped request can spend all 700 tokens on reasoning and
+            // return an empty `content`. Measured 2026-12-09: 0 chars without this,
+            // 2133 chars with it. Host-guarded because NVIDIA rejects the key.
+            ...(isOpenRouterHost(config) ? { reasoning: { effort: 'none' } } : {}),
           })
         : JSON.stringify({
             contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: { maxOutputTokens: DOCTOR_MAX_TOKENS },
           });
 
-    const res = await postToProvider(endpoint, authHeaders(config), body, fetchFn);
+    const res = await postToProvider(endpoint, authHeaders(config), body, fetchFn, DOCTOR_TIMEOUT_MS);
 
     const rawJson = await res.json();
-    return config.provider === 'openrouter'
-      ? rawJson.choices?.[0]?.message?.content || framing.noReply
-      : rawJson.candidates?.[0]?.content?.parts?.[0]?.text || framing.noReply;
-  });
+    const text =
+      (config.provider === 'openrouter'
+        ? rawJson.choices?.[0]?.message?.content
+        : rawJson.candidates?.[0]?.content?.parts?.map((p: any) => p?.text || '').join('')) || '';
+
+    // An empty answer is a failure of THIS pair, not a verdict: the canned "no
+    // reply" string used to hide reasoning-token starvation behind a polite line,
+    // so the caller never learned to try the next provider.
+    if (!text.trim()) throw new Error('AI provider returned an empty answer');
+    return text;
+  }, DOCTOR_MODELS, attempts);
+}
+
+/**
+ * Pulls the answer text out of one provider SSE payload.
+ * Returns '' for frames that carry none (role-only deltas, usage frames,
+ * heartbeats) and throws when the provider itself reported an error, so the
+ * caller can degrade instead of showing a truncated answer as complete.
+ */
+export function extractStreamDelta(provider: 'gemini' | 'openrouter', payload: string): string {
+  let json: any;
+  try {
+    json = JSON.parse(payload);
+  } catch {
+    return '';
+  }
+  if (json && json.error) {
+    const message = typeof json.error === 'string' ? json.error : json.error.message || json.error.type || 'unknown';
+    throw new Error(`AI provider stream error: ${message}`);
+  }
+  if (provider === 'openrouter') {
+    const choice = json?.choices?.[0];
+    return choice?.delta?.content ?? choice?.message?.content ?? '';
+  }
+  const parts = json?.candidates?.[0]?.content?.parts;
+  return Array.isArray(parts) ? parts.map((p: any) => (p && p.text) || '').join('') : '';
+}
+
+/**
+ * Splits an SSE byte stream into answer text. Line-buffered because providers
+ * split frames across TCP chunks, and `[DONE]` is a sentinel rather than JSON.
+ */
+export async function* parseSseStream(
+  body: ReadableStream<Uint8Array>,
+  provider: 'gemini' | 'openrouter',
+): AsyncGenerator<string> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let newline = buffer.indexOf('\n');
+      while (newline >= 0) {
+        const line = buffer.slice(0, newline).trim();
+        buffer = buffer.slice(newline + 1);
+        newline = buffer.indexOf('\n');
+        if (!line.startsWith('data:')) continue;
+        const payload = line.slice('data:'.length).trim();
+        if (!payload || payload === '[DONE]') continue;
+        const text = extractStreamDelta(provider, payload);
+        if (text) yield text;
+      }
+    }
+  } finally {
+    // A consumer that stops early (cancel, route abort) must not leave the
+    // provider connection half-read.
+    try {
+      await reader.cancel();
+    } catch {}
+  }
+}
+
+/**
+ * Streaming doctor answer. Resolving means the provider accepted the request and
+ * began answering; the text still has to be drained. The orchestrator owns model
+ * rotation through `opts.model` and abandons a silent attempt before this
+ * generator yields anything, so a half-read stream is never merged with the next
+ * model's words.
+ */
+export async function openAiCarDoctorStream(
+  vehicle: { make: string; model: string; year: number; engineCc?: string | null; currentOdometer: number },
+  userQuery: string,
+  recentMaintenance: any[] = [],
+  config: AILookupConfig,
+  fetchFn = fetch,
+  engineCc?: string | null,
+  lang: AiAnswerLang = DEFAULT_AI_LANG,
+  opts: { model?: string; totalMs?: number; signal?: AbortSignal } = {}
+): Promise<AsyncGenerator<string>> {
+  if (!config.apiKey) throw new NonRetryableAiError('API key is not configured');
+
+  const framing = DOCTOR_FRAMING[lang];
+  const prompt = buildDoctorPrompt(vehicle, userQuery, recentMaintenance, framing);
+  const endpoint = resolveStreamEndpoint(config);
+  assertSafeEndpoint(endpoint);
+
+  const body =
+    config.provider === 'openrouter'
+      ? JSON.stringify({
+          model: opts.model || config.model || DOCTOR_MODELS[0],
+          messages: [{ role: 'user', content: prompt }],
+          stream: true,
+          max_tokens: DOCTOR_MAX_TOKENS,
+          ...(isOpenRouterHost(config) ? { reasoning: { effort: 'none' } } : {}),
+        })
+      : JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: { maxOutputTokens: DOCTOR_MAX_TOKENS },
+        });
+
+  const res = await postToProvider(
+    endpoint,
+    authHeaders(config),
+    body,
+    fetchFn,
+    opts.totalMs ?? DOCTOR_STREAM_TOTAL_MS,
+    opts.signal
+  );
+  if (!res.body) throw new Error('AI provider returned an empty stream body');
+  return parseSseStream(res.body, config.provider);
 }
 
 function extractJson(text: string): string {
@@ -599,5 +937,8 @@ Rules:
         : rawJson.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
 
     return receiptExtractionSchema.parse(JSON.parse(extractJson(textContent)));
-  });
+    // The rotation list must be image-capable: the free Nemotron entries used by
+    // the doctor are text-only, and a text model silently drops the image part
+    // and answers from the prompt alone.
+  }, config.provider === 'gemini' ? GEMINI_VISION_MODELS : VISION_MODELS);
 }

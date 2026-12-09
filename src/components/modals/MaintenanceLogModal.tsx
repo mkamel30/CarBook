@@ -171,7 +171,7 @@ export const MaintenanceLogModal: React.FC<MaintenanceLogModalProps> = ({
             </div>
 
             {partsList.length === 0 ? (
-              <div className="text-[11px] text-slate-400 text-center py-2 border border-dashed border-slate-800 rounded">
+              <div className="text-xs text-slate-400 text-center py-2 border border-dashed border-slate-800 rounded">
                 {t('maint_parts_empty')}
               </div>
             ) : (
@@ -236,7 +236,7 @@ export const MaintenanceLogModal: React.FC<MaintenanceLogModalProps> = ({
                             }));
                           }}
                         />
-                        <span className="text-[11px] text-slate-400">{t('unit_currency')}</span>
+                        <span className="text-xs text-slate-400">{t('unit_currency')}</span>
                       </div>
                     </div>
 
@@ -311,7 +311,7 @@ export const MaintenanceLogModal: React.FC<MaintenanceLogModalProps> = ({
               <label className="block text-xs text-slate-300 mb-1 font-bold">
                 {t('modal_maint_total_label')}
                 {totalDerivation.derived && (
-                  <span className="block text-[10px] font-normal text-amber-400/80 mt-0.5">
+                  <span className="block text-xs font-normal text-amber-400/80 mt-0.5">
                     {t('modal_maint_total_derived_hint')}
                   </span>
                 )}

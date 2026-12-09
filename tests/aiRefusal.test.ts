@@ -138,7 +138,10 @@ describe('AI structured-output refusal (T9)', { timeout: 30_000 }, () => {
     const config = await resolveAiConfig(repo);
     expect(config.hasKey).toBe(true);
     expect(config.provider).toBe('gemini');
-    expect(config.isServerManaged).toBe(false); // BYOK row, not the server env
+    // The legacy global ('') row is the deployment's own credential, not a member's BYOK
+    // row, so it reports as server-managed — which is what makes /api/settings show the
+    // owner where the key came from instead of crediting it to whoever asks.
+    expect(config.isServerManaged).toBe(true);
     expect(config.apiKey).toBe(FAKE_GEMINI_KEY);
   });
 

@@ -265,7 +265,7 @@ export default function WorkbenchPage() {
               <AlertTriangle className="w-12 h-12 text-rose-400 mx-auto mb-4" />
               <h2 className="text-base font-semibold mb-2 text-rose-200">{t('load_error_title')}</h2>
               <p className="text-xs text-slate-400 mb-2">{t('load_error_desc')}</p>
-              <p className="text-[11px] text-slate-500 font-mono mb-6 break-words">{vehicles.initialLoadError}</p>
+              <p className="text-xs text-slate-500 font-mono mb-6 break-words">{vehicles.initialLoadError}</p>
               <button
                 onClick={() => vehicles.loadVehicles()}
                 disabled={vehicles.loading}
@@ -359,8 +359,10 @@ export default function WorkbenchPage() {
                   doctorQuery={doctor.doctorQuery}
                   setDoctorQuery={doctor.setDoctorQuery}
                   doctorLoading={doctor.doctorLoading}
+                  doctorSeconds={doctor.doctorSeconds}
                   doctorHistory={doctor.doctorHistory}
                   onAskDoctor={doctor.handleAskDoctor}
+                  onStopDoctor={doctor.stopDoctor}
                 />
               )}
 

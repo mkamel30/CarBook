@@ -30,7 +30,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           <Gauge className="w-4 h-4" />
         </div>
         <span
-          className={`text-[10px] font-medium ${
+          className={`text-xs font-medium ${
             activeTab === 'overview' ? 'text-amber-400 font-bold' : 'text-slate-400'
           }`}
         >
@@ -53,7 +53,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           <Fuel className="w-4 h-4" />
         </div>
         <span
-          className={`text-[10px] font-medium ${
+          className={`text-xs font-medium ${
             activeTab === 'fuel' ? 'text-amber-400 font-bold' : 'text-slate-400'
           }`}
         >
@@ -76,7 +76,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           <Wrench className="w-4 h-4" />
         </div>
         <span
-          className={`text-[10px] font-medium ${
+          className={`text-xs font-medium ${
             activeTab === 'maintenance' ? 'text-amber-400 font-bold' : 'text-slate-400'
           }`}
         >
@@ -99,7 +99,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           <Sparkles className="w-4 h-4" />
         </div>
         <span
-          className={`text-[10px] font-medium ${
+          className={`text-xs font-medium ${
             activeTab === 'doctor' ? 'text-amber-400 font-bold' : 'text-slate-400'
           }`}
         >
@@ -122,7 +122,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           <FileText className="w-4 h-4" />
         </div>
         <span
-          className={`text-[10px] font-medium ${
+          className={`text-xs font-medium ${
             activeTab === 'report' ? 'text-amber-400 font-bold' : 'text-slate-400'
           }`}
         >

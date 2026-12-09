@@ -88,7 +88,7 @@ export const ManualTab: React.FC<ManualTabProps> = ({
         <div className="bg-slate-950 border border-slate-800 p-8 rounded-xl text-center space-y-3">
           <Loader2 className="w-8 h-8 text-amber-500 animate-spin mx-auto" />
           <div className="text-xs font-semibold text-slate-200">{t('manual_loading')}</div>
-          <p className="text-[11px] text-slate-400 max-w-md mx-auto">{t('manual_loading_sub')}</p>
+          <p className="text-xs text-slate-400 max-w-md mx-auto">{t('manual_loading_sub')}</p>
         </div>
       )}
 
@@ -102,13 +102,13 @@ export const ManualTab: React.FC<ManualTabProps> = ({
               </div>
               <div className="space-y-2 text-xs">
                 <div>
-                  <span className="text-slate-400 block text-[11px]">{t('manual_field_oil_viscosity')}</span>
+                  <span className="text-slate-400 block text-xs">{t('manual_field_oil_viscosity')}</span>
                   <span className="font-bold text-slate-100">
                     {specText('engineOilViscosity')}
                   </span>
                 </div>
                 <div>
-                  <span className="text-slate-400 block text-[11px]">{t('manual_field_oil_capacity')}</span>
+                  <span className="text-slate-400 block text-xs">{t('manual_field_oil_capacity')}</span>
                   <span className="font-bold text-slate-100">
                     {specText('engineOilCapacityLiters')}
                   </span>
@@ -123,17 +123,17 @@ export const ManualTab: React.FC<ManualTabProps> = ({
               </div>
               <div className="space-y-2 text-xs">
                 <div>
-                  <span className="text-slate-400 block text-[11px]">{t('manual_field_trans_fluid')}</span>
+                  <span className="text-slate-400 block text-xs">{t('manual_field_trans_fluid')}</span>
                   <span className="font-bold text-slate-100">
                     {specText('transmissionFluidType')}
                   </span>
                 </div>
                 <div>
-                  <span className="text-slate-400 block text-[11px]">{t('manual_field_coolant')}</span>
+                  <span className="text-slate-400 block text-xs">{t('manual_field_coolant')}</span>
                   <span className="font-bold text-slate-100">{specText('coolantType')}</span>
                 </div>
                 <div>
-                  <span className="text-slate-400 block text-[11px]">{t('manual_field_brake_fluid')}</span>
+                  <span className="text-slate-400 block text-xs">{t('manual_field_brake_fluid')}</span>
                   <span className="font-bold text-slate-100">{specText('brakeFluidType')}</span>
                 </div>
               </div>
@@ -146,13 +146,13 @@ export const ManualTab: React.FC<ManualTabProps> = ({
               </div>
               <div className="space-y-2 text-xs">
                 <div>
-                  <span className="text-slate-400 block text-[11px]">{t('manual_field_tire_front')}</span>
+                  <span className="text-slate-400 block text-xs">{t('manual_field_tire_front')}</span>
                   <span className="font-bold text-emerald-400 font-mono">
                     {specText('tirePressurePsiFront')}
                   </span>
                 </div>
                 <div>
-                  <span className="text-slate-400 block text-[11px]">{t('manual_field_tire_rear')}</span>
+                  <span className="text-slate-400 block text-xs">{t('manual_field_tire_rear')}</span>
                   <span className="font-bold text-emerald-400 font-mono">
                     {specText('tirePressurePsiRear')}
                   </span>
@@ -167,19 +167,19 @@ export const ManualTab: React.FC<ManualTabProps> = ({
               </div>
               <div className="space-y-2 text-xs">
                 <div>
-                  <span className="text-slate-400 block text-[11px]">{t('manual_field_tank_capacity')}</span>
+                  <span className="text-slate-400 block text-xs">{t('manual_field_tank_capacity')}</span>
                   <span className="font-bold text-slate-100">
                     {specText('fuelTankCapacityLiters')}
                   </span>
                 </div>
                 <div>
-                  <span className="text-slate-400 block text-[11px]">{t('manual_field_octane')}</span>
+                  <span className="text-slate-400 block text-xs">{t('manual_field_octane')}</span>
                   <span className="font-bold text-amber-300">
                     {specText('recommendedFuelOctane')}
                   </span>
                 </div>
                 <div>
-                  <span className="text-slate-400 block text-[11px]">{t('manual_field_spark_plugs')}</span>
+                  <span className="text-slate-400 block text-xs">{t('manual_field_spark_plugs')}</span>
                   <span className="font-bold text-slate-100">{specText('sparkPlugType')}</span>
                 </div>
               </div>
@@ -192,7 +192,7 @@ export const ManualTab: React.FC<ManualTabProps> = ({
               </div>
               <div className="space-y-2 text-xs">
                 <div>
-                  <span className="text-slate-400 block text-[11px]">{t('manual_field_battery')}</span>
+                  <span className="text-slate-400 block text-xs">{t('manual_field_battery')}</span>
                   <span className="font-bold text-slate-100">{specText('batterySpec')}</span>
                 </div>
               </div>

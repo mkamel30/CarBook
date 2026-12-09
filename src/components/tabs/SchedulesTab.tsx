@@ -190,7 +190,7 @@ export const SchedulesTab: React.FC<SchedulesTabProps> = ({
           {currentOdometer > 0 && (
             <div className="flex items-center gap-1.5 bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-full text-xs">
               <Gauge className="w-3.5 h-3.5 text-amber-400" />
-              <span className="text-slate-400 text-[11px]">{t('dash_stat_odo')}:</span>
+              <span className="text-slate-400 text-xs">{t('dash_stat_odo')}:</span>
               <span className="font-mono font-bold text-amber-300">
                 {currentOdometer.toLocaleString()} {t('unit_km')}
               </span>
@@ -233,8 +233,10 @@ export const SchedulesTab: React.FC<SchedulesTabProps> = ({
               }`}
             >
               <div>
-                {/* Title & Badge */}
-                <div className="flex justify-between items-start mb-1.5 gap-2">
+                {/* Title & Badge — the badge is `shrink-0` and Arabic status
+                    labels are long, so the row must wrap instead of pushing the
+                    badge out of the card. */}
+                <div className="flex justify-between items-start mb-1.5 gap-2 flex-wrap">
                   <h3 className="font-bold text-sm text-slate-100 flex items-center gap-2 flex-wrap">
                     <Wrench
                       className={`w-4 h-4 shrink-0 ${
@@ -249,7 +251,7 @@ export const SchedulesTab: React.FC<SchedulesTabProps> = ({
                     />
                     <span>{localizedField(lang, item.schedule.titleAr, item.schedule.titleEn)}</span>
                     {isCustom && (
-                      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                      <span className="px-1.5 py-0.5 rounded text-xs font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
                         {t('alerts_item_badge_custom')}
                       </span>
                     )}
@@ -257,7 +259,7 @@ export const SchedulesTab: React.FC<SchedulesTabProps> = ({
 
                   <div className="flex items-center gap-1.5 shrink-0">
                     <span
-                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold shadow-sm ${
+                      className={`px-2.5 py-0.5 rounded-full text-xs font-bold shadow-sm ${
                         isOverdue
                           ? 'bg-rose-500 text-white'
                           : isDueSoon
@@ -290,7 +292,7 @@ export const SchedulesTab: React.FC<SchedulesTabProps> = ({
                   </div>
                 </div>
 
-                <div className="text-[11px] text-slate-400 mb-3 pl-6">
+                <div className="text-xs text-slate-400 mb-3 pl-6">
                   {lang !== 'ar' ? item.schedule.titleAr : item.schedule.titleEn}
                 </div>
 
@@ -309,14 +311,14 @@ export const SchedulesTab: React.FC<SchedulesTabProps> = ({
                       {item.schedule.lastDoneOdometer != null ? (
                         `${item.schedule.lastDoneOdometer.toLocaleString()} ${t('unit_km')}`
                       ) : (
-                        <span className="text-amber-400/90 font-sans text-[11px] font-medium">
+                        <span className="text-amber-400/90 font-sans text-xs font-medium">
                           {t('alerts_last_done_none')}
                         </span>
                       )}
                     </span>
                   </div>
                   {item.schedule.lastDoneDate && (
-                    <div className="flex justify-between items-center text-[11px] text-slate-400 pt-0.5 border-t border-slate-800/60">
+                    <div className="flex justify-between items-center text-xs text-slate-400 pt-0.5 border-t border-slate-800/60">
                       <span className="flex items-center gap-1">
                         <Calendar className="w-3 h-3 text-slate-500" />
                         {t('alerts_modal_date_label')}
@@ -332,7 +334,7 @@ export const SchedulesTab: React.FC<SchedulesTabProps> = ({
               {/* Status Message & Linked Evidence */}
               <div className="pt-2 border-t border-slate-800/80 mb-3 font-medium">
                 {isNeedsRecord ? (
-                  <span className="text-amber-400/90 text-[11px] leading-relaxed block">
+                  <span className="text-amber-400/90 text-xs leading-relaxed block">
                     {t('alerts_needs_record_hint')}
                   </span>
                 ) : lang === 'ar' ? (
@@ -346,7 +348,7 @@ export const SchedulesTab: React.FC<SchedulesTabProps> = ({
                 )}
 
                 {item.linkedFromLog && (
-                  <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-emerald-400 bg-emerald-950/30 border border-emerald-800/40 px-2 py-1 rounded">
+                  <div className="mt-1.5 flex items-center gap-1.5 text-xs text-emerald-400 bg-emerald-950/30 border border-emerald-800/40 px-2 py-1 rounded">
                     <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                     <span>
                       {t('alerts_linked_from_log', {
@@ -434,7 +436,7 @@ export const SchedulesTab: React.FC<SchedulesTabProps> = ({
                   />
                   <span className="absolute right-3 top-2.5 text-xs text-slate-500">{t('unit_km')}</span>
                 </div>
-                <p className="text-[11px] text-slate-500 mt-1">{t('sched_edit_odo_hint')}</p>
+                <p className="text-xs text-slate-500 mt-1">{t('sched_edit_odo_hint')}</p>
               </div>
 
               <div>

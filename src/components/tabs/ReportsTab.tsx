@@ -101,7 +101,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
               <span className="text-base font-extrabold tracking-wider text-amber-500 print:text-amber-800 uppercase">
                 CarBook Dossier
               </span>
-              <span className="text-[10px] bg-amber-500/10 text-amber-400 print:bg-slate-100 print:text-slate-800 px-2 py-0.5 rounded font-mono font-bold">
+              <span className="text-xs bg-amber-500/10 text-amber-400 print:bg-slate-100 print:text-slate-800 px-2 py-0.5 rounded font-mono font-bold">
                 CB-{(selectedVehicle.id || '2026').slice(0, 8).toUpperCase()}
               </span>
             </div>
@@ -122,32 +122,32 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
             <div className="text-xs text-amber-400 print:text-amber-800 font-mono font-bold">
               {t('header_plate')} {selectedVehicle.licensePlate || t('header_no_plate')}
             </div>
-            <div className="text-[11px] text-slate-400 print:text-slate-600">{selectedVehicle.name}</div>
+            <div className="text-xs text-slate-400 print:text-slate-600">{selectedVehicle.name}</div>
           </div>
         </div>
 
         {/* Executive Summary Metrics Grid */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-center">
           <div className="print-card-accent bg-slate-900 p-3 rounded border border-slate-800">
-            <div className="text-[11px] text-slate-400 print:text-slate-600">{t('rep_summary_odometer')}</div>
+            <div className="text-xs text-slate-400 print:text-slate-600">{t('rep_summary_odometer')}</div>
             <div className="text-base font-bold text-amber-400 print:text-amber-900 font-mono mt-0.5">
               {selectedVehicle.currentOdometer.toLocaleString()} {t('unit_km')}
             </div>
           </div>
           <div className="print-card-subtle bg-slate-900 p-3 rounded border border-slate-800">
-            <div className="text-[11px] text-slate-400 print:text-slate-600">{t('rep_summary_oil')}</div>
+            <div className="text-xs text-slate-400 print:text-slate-600">{t('rep_summary_oil')}</div>
             <div className="text-sm font-bold text-slate-200 print:text-slate-900 mt-1">
               {selectedVehicle.recommendedOil || t('manual_not_specified')}
             </div>
           </div>
           <div className="print-card-subtle bg-slate-900 p-3 rounded border border-slate-800">
-            <div className="text-[11px] text-slate-400 print:text-slate-600">{t('rep_summary_total_maint')}</div>
+            <div className="text-xs text-slate-400 print:text-slate-600">{t('rep_summary_total_maint')}</div>
             <div className="text-base font-bold text-emerald-400 print:text-emerald-900 font-mono mt-0.5">
               {maintenanceLogs.length}
             </div>
           </div>
           <div className="print-card-subtle bg-slate-900 p-3 rounded border border-slate-800">
-            <div className="text-[11px] text-slate-400 print:text-slate-600">
+            <div className="text-xs text-slate-400 print:text-slate-600">
               {t('rep_total_costs')}
             </div>
             <div className="text-base font-bold text-slate-200 print:text-slate-900 font-mono mt-0.5">
@@ -169,7 +169,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
                 type="button"
                 disabled={manualLoading}
                 onClick={onFetchManual}
-                className="print:hidden text-[11px] bg-amber-500/20 hover:bg-amber-500/30 text-amber-400 border border-amber-500/30 px-2.5 py-1 rounded flex items-center gap-1 transition font-medium"
+                className="print:hidden text-xs bg-amber-500/20 hover:bg-amber-500/30 text-amber-400 border border-amber-500/30 px-2.5 py-1 rounded flex items-center gap-1 transition font-medium"
               >
                 {manualLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
                 {t('rep_fetch_ai_btn')}
@@ -179,7 +179,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
 
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
             <div className="flex flex-col border-b border-slate-800 print:border-slate-300 py-1.5">
-              <span className="text-[11px] text-slate-400 print:text-slate-600 mb-0.5">
+              <span className="text-xs text-slate-400 print:text-slate-600 mb-0.5">
                 {t('manual_field_coolant')}
               </span>
               <span className="font-semibold text-slate-200 print:text-slate-900 break-words leading-tight">
@@ -187,7 +187,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
               </span>
             </div>
             <div className="flex flex-col border-b border-slate-800 print:border-slate-300 py-1.5">
-              <span className="text-[11px] text-slate-400 print:text-slate-600 mb-0.5">
+              <span className="text-xs text-slate-400 print:text-slate-600 mb-0.5">
                 {t('manual_field_trans_fluid')}
               </span>
               <span className="font-semibold text-slate-200 print:text-slate-900 break-words leading-tight">
@@ -195,7 +195,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
               </span>
             </div>
             <div className="flex flex-col border-b border-slate-800 print:border-slate-300 py-1.5">
-              <span className="text-[11px] text-slate-400 print:text-slate-600 mb-0.5">
+              <span className="text-xs text-slate-400 print:text-slate-600 mb-0.5">
                 {t('manual_field_tire_front')}
               </span>
               <span className="font-semibold text-slate-200 print:text-slate-900 break-words leading-tight">
@@ -203,7 +203,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
               </span>
             </div>
             <div className="flex flex-col border-b border-slate-800 print:border-slate-300 py-1.5">
-              <span className="text-[11px] text-slate-400 print:text-slate-600 mb-0.5">
+              <span className="text-xs text-slate-400 print:text-slate-600 mb-0.5">
                 {t('manual_field_tank_capacity')}
               </span>
               <span className="font-semibold text-slate-200 print:text-slate-900 break-words leading-tight">
@@ -211,7 +211,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
               </span>
             </div>
             <div className="flex flex-col border-b border-slate-800 print:border-slate-300 py-1.5">
-              <span className="text-[11px] text-slate-400 print:text-slate-600 mb-0.5">
+              <span className="text-xs text-slate-400 print:text-slate-600 mb-0.5">
                 {t('manual_field_spark_plugs')}
               </span>
               <span className="font-semibold text-slate-200 print:text-slate-900 break-words leading-tight">
@@ -219,7 +219,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
               </span>
             </div>
             <div className="flex flex-col border-b border-slate-800 print:border-slate-300 py-1.5">
-              <span className="text-[11px] text-slate-400 print:text-slate-600 mb-0.5">
+              <span className="text-xs text-slate-400 print:text-slate-600 mb-0.5">
                 {t('manual_field_battery')}
               </span>
               <span className="font-semibold text-slate-200 print:text-slate-900 break-words leading-tight">
@@ -227,7 +227,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
               </span>
             </div>
             <div className="flex flex-col border-b border-slate-800 print:border-slate-300 py-1.5">
-              <span className="text-[11px] text-slate-400 print:text-slate-600 mb-0.5">
+              <span className="text-xs text-slate-400 print:text-slate-600 mb-0.5">
                 {t('manual_field_oil_viscosity')}
               </span>
               <span className="font-semibold text-slate-200 print:text-slate-900 break-words leading-tight">
@@ -235,7 +235,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
               </span>
             </div>
             <div className="flex flex-col border-b border-slate-800 print:border-slate-300 py-1.5">
-              <span className="text-[11px] text-slate-400 print:text-slate-600 mb-0.5">
+              <span className="text-xs text-slate-400 print:text-slate-600 mb-0.5">
                 {t('manual_field_oil_capacity')}
               </span>
               <span className="font-semibold text-slate-200 print:text-slate-900 break-words leading-tight">
@@ -243,7 +243,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
               </span>
             </div>
             <div className="flex flex-col border-b border-slate-800 print:border-slate-300 py-1.5">
-              <span className="text-[11px] text-slate-400 print:text-slate-600 mb-0.5">
+              <span className="text-xs text-slate-400 print:text-slate-600 mb-0.5">
                 {t('manual_field_brake_fluid')}
               </span>
               <span className="font-semibold text-slate-200 print:text-slate-900 break-words leading-tight">
@@ -253,7 +253,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
           </div>
 
           {specs.generalNotesAr && (
-            <div className="text-[11px] text-slate-300 print:text-slate-800 bg-slate-950/60 p-2.5 rounded border border-slate-800 print:border-slate-300 leading-relaxed mt-2">
+            <div className="text-xs text-slate-300 print:text-slate-800 bg-slate-950/60 p-2.5 rounded border border-slate-800 print:border-slate-300 leading-relaxed mt-2">
               <span className="font-bold text-amber-400 print:text-slate-900 block mb-0.5">
                 {t('rep_oem_guidelines')}
               </span>
@@ -266,7 +266,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
         <div className="space-y-2">
           <h3 className="text-xs font-bold text-slate-300 print:text-slate-900 flex items-center justify-between">
             <span>{t('rep_table_title')}</span>
-            <span className="text-[11px] font-normal text-slate-400 print:text-slate-600">
+            <span className="text-xs font-normal text-slate-400 print:text-slate-600">
               {t('rep_records_count', { count: maintenanceLogs.length }, maintenanceLogs.length)}
             </span>
           </h3>
@@ -311,7 +311,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
                               {parts.map((p, pIdx) => (
                                 <span
                                   key={pIdx}
-                                  className="inline-flex items-center text-[10px] px-1.5 py-0.5 rounded bg-slate-900 print:bg-slate-100 border border-slate-800 print:border-slate-300 text-slate-300 print:text-slate-800"
+                                  className="inline-flex items-center text-xs px-1.5 py-0.5 rounded bg-slate-900 print:bg-slate-100 border border-slate-800 print:border-slate-300 text-slate-300 print:text-slate-800"
                                 >
                                   {p.name} (
                                   {p.condition === 'used_import' ? t('rep_part_used') : t('rep_part_new')}
@@ -352,7 +352,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
         </div>
 
         {/* Official Certification Footnote */}
-        <div className="text-center pt-2 text-[10px] text-slate-500 print:text-slate-600">
+        <div className="text-center pt-2 text-xs text-slate-500 print:text-slate-600">
           {t('rep_official_seal')} • CarBook Engine
         </div>
       </div>

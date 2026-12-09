@@ -52,8 +52,41 @@ module.exports = {
       boxShadow: {
         card: 'var(--shadow-card)',
       },
+      /**
+       * `font-sans` must resolve to --app-font, not Tailwind's stock Latin
+       * stack: <body> carries the `font-sans` utility, and a class outranks the
+       * `body { font-family: var(--app-font) }` rule in globals.css, so Cairo
+       * (and every per-theme override of it) was being silently discarded.
+       */
       fontFamily: {
-        ui: ['var(--font-ui)'],
+        sans: ['var(--app-font)'],
+        mono: ['var(--font-mono)'],
+      },
+      /**
+       * Type scale, deliberately larger than Tailwind's defaults: Arabic needs
+       * more x-height and more leading than Latin to stay scannable at arm's
+       * length in a car park, which is where most of these entries are read.
+       */
+      fontSize: {
+        xs: ['0.8125rem', { lineHeight: '1.65' }], // 13px — the app's floor
+        sm: ['0.9375rem', { lineHeight: '1.6' }], // 15px body
+        base: ['1.0625rem', { lineHeight: '1.6' }], // 17px
+        lg: ['1.1875rem', { lineHeight: '1.5' }], // 19px section titles
+        xl: ['1.375rem', { lineHeight: '1.4' }], // 22px
+        '2xl': ['1.625rem', { lineHeight: '1.3' }], // 26px key figures
+        '3xl': ['2.125rem', { lineHeight: '1.2' }], // 34px odometer
+        '4xl': ['2.5rem', { lineHeight: '1.15' }],
+        '5xl': ['2.875rem', { lineHeight: '1.1' }],
+        '6xl': ['3.25rem', { lineHeight: '1.05' }],
+        '7xl': ['3.625rem', { lineHeight: '1' }],
+      },
+      /** Cairo is a variable 400-900 face, so the whole ramp is real. */
+      fontWeight: {
+        medium: '600',
+        semibold: '700',
+        bold: '800',
+        extrabold: '900',
+        black: '900',
       },
     },
   },

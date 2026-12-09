@@ -69,7 +69,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                 ({selectedVehicle.make} {selectedVehicle.model} - {selectedVehicle.year})
               </span>
               {selectedVehicle.engineCc && (
-                <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-400 border border-amber-500/30">
+                <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-500/15 text-amber-400 border border-amber-500/30">
                   {selectedVehicle.engineCc}
                 </span>
               )}
@@ -214,7 +214,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                 <div className="font-semibold">
                   {localizedField(lang, s.schedule.titleAr, s.schedule.titleEn)}
                 </div>
-                <div className="text-[11px] opacity-80">
+                <div className="text-xs opacity-80">
                   {lang === 'ar'
                     ? s.alertMessageAr
                     : s.status === 'overdue'
@@ -225,7 +225,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                 </div>
               </div>
               <span
-                className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                className={`px-2 py-0.5 rounded text-xs font-bold ${
                   s.status === 'overdue'
                     ? 'bg-rose-500 text-white'
                     : s.status === 'due_soon'
@@ -266,7 +266,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                     <div className="font-medium text-slate-200 font-mono">
                       {formatDate(f.fillDate, lang)} — {f.odometer.toLocaleString()} {t('unit_km')}
                     </div>
-                    <div className="text-slate-400 text-[11px]">
+                    <div className="text-slate-400 text-xs">
                       {f.liters} {t('unit_liter')} ({f.pricePerLiter} {t('unit_currency')}/{t('unit_liter')})
                       {f.litersPer100Km && (
                         <span className="text-emerald-400 mx-2 font-mono">
@@ -302,7 +302,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                 <div key={idx} className="bg-slate-900 p-2.5 rounded text-xs flex justify-between items-center">
                   <div>
                     <div className="font-medium text-slate-200">{m.title}</div>
-                    <div className="text-slate-400 text-[11px] font-mono">
+                    <div className="text-slate-400 text-xs font-mono">
                       {formatDate(m.serviceDate, lang)} — {m.odometer.toLocaleString()} {t('unit_km')}
                     </div>
                   </div>

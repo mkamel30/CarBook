@@ -52,7 +52,7 @@ export const FuelLogModal: React.FC<FuelLogModalProps> = ({
     >
       <div className="flex items-center justify-between gap-3 border-b border-slate-800 pb-3">
         <div className="flex min-w-0 items-center gap-2.5">
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-300">
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-400">
             <Fuel className="h-4 w-4" />
           </span>
           <h3 className="truncate text-sm font-bold text-slate-100">
@@ -77,11 +77,11 @@ export const FuelLogModal: React.FC<FuelLogModalProps> = ({
             initial focus + numeric keypad. */}
         <div className="rounded-2xl border border-amber-500/40 bg-gradient-to-b from-amber-500/10 to-amber-500/5 p-3 space-y-1.5 focus-within:border-amber-500">
           <div className="flex items-baseline justify-between gap-2">
-            <label htmlFor="fuel-odometer" className="text-xs font-bold text-amber-300">
+            <label htmlFor="fuel-odometer" className="text-xs font-bold text-amber-400">
               {t('fuel_th_odometer')} ({t('unit_km')})
             </label>
             {minOdometer ? (
-              <span className="rounded-full border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-[10px] font-mono text-amber-200">
+              <span className="rounded-full border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-xs font-mono text-amber-400">
                 {t('fuel_hint_prev_reading', { odo: minOdometer })}
               </span>
             ) : null}
@@ -92,7 +92,7 @@ export const FuelLogModal: React.FC<FuelLogModalProps> = ({
             type="number"
             inputMode="numeric"
             min={minOdometer ?? 0}
-            className="w-full bg-transparent border-0 px-0 py-1 text-3xl font-bold font-mono tabular-nums text-slate-50 outline-none"
+            className="w-full bg-transparent border-0 px-0 py-1 text-3xl font-bold font-mono tabular-nums text-slate-200 outline-none"
             value={fuelForm.odometer || ''}
             onChange={(e) => setFuelForm({ ...fuelForm, odometer: Number(e.target.value) })}
           />
@@ -112,7 +112,7 @@ export const FuelLogModal: React.FC<FuelLogModalProps> = ({
               step="any"
               min="0"
               placeholder="40.5"
-              className="mt-auto w-full bg-transparent border-0 px-0 py-1 text-2xl font-bold font-mono tabular-nums text-slate-50 outline-none"
+              className="mt-auto w-full bg-transparent border-0 px-0 py-1 text-2xl font-bold font-mono tabular-nums text-slate-200 outline-none"
               value={fuelForm.liters || ''}
               onChange={(e) => {
                 const val = e.target.value;
@@ -136,7 +136,7 @@ export const FuelLogModal: React.FC<FuelLogModalProps> = ({
               step="any"
               min="0"
               placeholder="600"
-              className="mt-auto w-full bg-transparent border-0 px-0 py-1 text-2xl font-bold font-mono tabular-nums text-slate-50 outline-none"
+              className="mt-auto w-full bg-transparent border-0 px-0 py-1 text-2xl font-bold font-mono tabular-nums text-slate-200 outline-none"
               value={fuelForm.totalCost || ''}
               onChange={(e) => {
                 const val = e.target.value;
@@ -162,7 +162,7 @@ export const FuelLogModal: React.FC<FuelLogModalProps> = ({
             step="any"
             min="0"
             placeholder="15.00"
-            className="w-28 bg-transparent border-0 px-0 py-0 text-right text-lg font-bold font-mono tabular-nums text-slate-50 outline-none"
+            className="w-28 bg-transparent border-0 px-0 py-0 text-right text-lg font-bold font-mono tabular-nums text-slate-200 outline-none"
             value={fuelForm.pricePerLiter || ''}
             onChange={(e) => {
               const val = e.target.value;

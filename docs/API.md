@@ -316,7 +316,7 @@ The consolidated inspection/resale document.
 
 ## 7. Settings — `/api/settings`
 
-Settings are **per-user** (`app_settings` is keyed `(key, user_id)`); an absent per-user row falls back to the legacy global row (`user_id = ''`). `ai_provider` deliberately stays global — it is the server-wide fallback consumed by `resolveAiConfig`.
+Settings are **per-user** (`app_settings` is keyed `(key, user_id)`). `ai_api_key` is read from the caller's **own** row only — an absent row means "this member has no key", never "use the admin's". Non-secret settings (`fuel_types`) still fall back to the legacy global row (`user_id = ''`). `ai_provider` deliberately stays global — it is the server-wide hint consumed by `resolveAiConfig` when a key does not identify its own provider.
 
 ### `GET /api/settings`
 ```json
@@ -335,7 +335,7 @@ Settings are **per-user** (`app_settings` is keyed `(key, user_id)`); an absent 
   }
 }
 ```
-`hasApiKey` / `maskedApiKey` reflect **the caller's own** `ai_api_key` row (global fallback if the user never saved one). The raw key is never returned — only the masked form. `fuelTypes` falls back to the official Egypt preset from `src/services/geoPricing.ts` (`getFuelPresetsByCountry('EG')` — the single source of truth, so server and client defaults cannot drift) when unset.
+`hasApiKey` / `maskedApiKey` reflect **the caller's own** `ai_api_key` row and nothing else. The raw key is never returned — only the masked form (`src/services/secretBox.ts` `maskSecret`, first 4 and last 4 characters). At rest the row is sealed with AES-256-GCM under `CARBOOK_SETTINGS_SECRET` (or a key derived from `JWT_SECRET`) and carries `is_encrypted = 1`; a row written before sealing existed is still readable and is re-sealed the next time it is resolved. `isServerManaged` is true whenever the answer comes from server configuration rather than the caller's own key, and `hasServerKey` / `isAiReady` are booleans over the whole environment pool — no pool value ever crosses this endpoint. `fuelTypes` falls back to the official Egypt preset from `src/services/geoPricing.ts` (`getFuelPresetsByCountry('EG')` — the single source of truth, so server and client defaults cannot drift) when unset.
 
 ### `POST /api/settings`
 ```json
@@ -496,6 +496,21 @@ Same resolution, but persists the result onto the vehicle.
 - **Returns:** `{ success: true, data: { advice: "…" } }`
 - The prompt is grounded in the vehicle's make, model, year, current odometer and last five services, so the advice is about *this* car. With no provider key it returns heuristic advice built from the same context, labelled as such.
 - `lang` (`ar` | `en` | `pl`) is the caller's UI language and fixes the answer language — provider prompt and the offline heuristic report labels alike. Anything else (missing, unsupported, or a crafted string) normalises to `ar`, the product default, because the value is interpolated into an external prompt. Vehicle-specification lookups stay bilingual by design: their rows are cached per make/model/year and shared across accounts.
+
+#### Streaming form (`Accept: text/event-stream`)
+A client that sends `Accept: text/event-stream` gets Server-Sent Events instead of the envelope, so the answer renders as the model writes it. The JSON envelope above stays the default — APKs shipped before v1.4.2 parse it, and every failure path (`400`, `401`, `404`, throttle) is always JSON so an envelope reader never sees a stream it cannot parse.
+
+```
+data: {"type":"status","state":"retrying"}
+data: {"type":"delta","text":"1. "}
+data: {"type":"delta","text":"Worn front brake pads"}
+data: {"type":"done","source":"server_ai","truncated":false}
+```
+- `status` fires only when a credential is abandoned for the next one; `delta` carries answer text; `done` is always the last frame and names the origin: `server_ai`, `user_ai`, or `expert_rule_engine` when no provider answered. `truncated: true` means the answer is partial (provider deadline or connection cut) — say so in the UI instead of presenting it as complete. The event carries no provider name on purpose; which credential failed is a server log line (`console.warn` with the `provider:model` label), not client-visible detail.
+- Budget: 2 `(credential, model)` attempts, 15 s for the one-shot form, and for the stream a 12 s silence deadline plus a 45 s total ceiling (`AI_DOCTOR_TIMEOUT_MS`, `AI_DOCTOR_FIRST_TEXT_MS`, `AI_DOCTOR_STREAM_TOTAL_MS`, `AI_DOCTOR_MAX_TOKENS`). Output is capped at 700 tokens, so a slow free model cannot hold the screen.
+- The attempts are a cross-provider failover pool, not two models on one key: a 404/429/empty answer on Gemini is dialled onward to NVIDIA, then OpenRouter (see [DEPLOYMENT.md → The AI credential pool and failover](DEPLOYMENT.md)). A key the member saved themselves is the one exception — it never falls over to a server credential.
+- The response carries `X-Accel-Buffering: no` and `Cache-Control: no-cache, no-transform`; without them nginx buffers the whole answer and the client sees no benefit from streaming.
+
 
 ### `POST /api/ai/extract`
 Receipt/odometer photo extraction for the fuel-log form. Requires a signed-in session (the provider key must not be spendable anonymously) and is bounded to the same 10/min per user budget.

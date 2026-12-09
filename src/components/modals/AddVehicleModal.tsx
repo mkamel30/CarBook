@@ -161,7 +161,7 @@ export const AddVehicleModal: React.FC<AddVehicleModalProps> = ({
             </div>
 
             {aiError && (
-              <div className="text-[11px] text-rose-400 bg-rose-950/30 p-2 rounded border border-rose-900/40">
+              <div className="text-xs text-rose-400 bg-rose-950/30 p-2 rounded border border-rose-900/40">
                 {aiError}
               </div>
             )}
@@ -175,7 +175,7 @@ export const AddVehicleModal: React.FC<AddVehicleModalProps> = ({
                   {t('modal_car_ai_oil')}{' '}
                   <span className="font-bold text-slate-100">{aiProposal.recommendedOil}</span>
                 </div>
-                <div className="text-[11px] text-slate-400">{t('modal_car_ai_note')}</div>
+                <div className="text-xs text-slate-400">{t('modal_car_ai_note')}</div>
               </div>
             )}
           </div>

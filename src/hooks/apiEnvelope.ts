@@ -5,7 +5,7 @@ import { tStatic } from '@/i18n/staticTranslate';
  * `{ success:false, error }` on failure (see mobile/src/offline/envelope.ts, which
  * mirrors the same shapes for the offline bridge).
  */
-export type Envelope = { success: true; data?: any } | { success: false; error: string };
+export type Envelope = { success: true; data?: any; meta?: any } | { success: false; error: string };
 
 /**
  * Read an API response as an envelope. A reverse proxy answering a 502 with HTML
@@ -25,6 +25,6 @@ export async function readEnvelope(res: Response): Promise<Envelope> {
   if (!body || typeof body !== 'object' || !('success' in body)) {
     return { success: false, error: httpFailure };
   }
-  if (body.success) return { success: true, data: body.data };
+  if (body.success) return { success: true, data: body.data, meta: body.meta };
   return { success: false, error: typeof body.error === 'string' && body.error ? body.error : httpFailure };
 }

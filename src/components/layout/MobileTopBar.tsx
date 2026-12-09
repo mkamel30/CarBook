@@ -55,7 +55,7 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
           <div className="flex items-center gap-1.5">
             <h1 className="font-bold text-xs tracking-wide">CarBook</h1>
             {selectedVehicle && (
-              <span className="text-[10px] bg-amber-500/15 text-amber-400 font-mono font-bold px-1.5 py-0.5 rounded">
+              <span className="text-xs bg-amber-500/15 text-amber-400 font-mono font-bold px-1.5 py-0.5 rounded">
                 {selectedVehicle.currentOdometer?.toLocaleString()} {t('unit_km')}
               </span>
             )}
@@ -70,7 +70,7 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
               title={t('nav_current_vehicle')}
               align="start"
               containerClassName="min-w-0 max-w-full"
-              triggerClassName="flex items-center gap-1 max-w-full min-w-0 px-1.5 py-0.5 -mx-1 rounded-lg border border-slate-800 bg-slate-900/70 text-[11px] text-slate-300 font-medium active:scale-95 transition"
+              triggerClassName="flex items-center gap-1 max-w-full min-w-0 px-1.5 py-0.5 -mx-1 rounded-lg border border-slate-800 bg-slate-900/70 text-xs text-slate-300 font-medium active:scale-95 transition"
               triggerContent={
                 <>
                   <span className="min-w-0 truncate">
@@ -91,11 +91,11 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
               ))}
             </Menu>
           ) : selectedVehicle ? (
-            <span className="text-[11px] text-slate-300 font-medium truncate block">
+            <span className="text-xs text-slate-300 font-medium truncate block">
               {vehicleLine(selectedVehicle)}
             </span>
           ) : (
-            <span className="text-[11px] text-slate-400">{t('app_select_prompt')}</span>
+            <span className="text-xs text-slate-400">{t('app_select_prompt')}</span>
           )}
         </div>
       </div>
@@ -110,7 +110,7 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
         >
           <Bell className="w-3.5 h-3.5" />
           {urgentCount > 0 && (
-            <span className="absolute -top-1 -right-1 bg-rose-500 text-white text-[9px] font-bold w-4 h-4 rounded-full flex items-center justify-center animate-pulse">
+            <span className="absolute -top-1 -right-1 bg-rose-500 text-white text-xs font-bold w-4 h-4 rounded-full flex items-center justify-center animate-pulse">
               {urgentCount}
             </span>
           )}
@@ -123,7 +123,7 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
           title={t('lang_menu_title')}
           hint={t('lang_menu_hint')}
           align="end"
-          triggerClassName="flex items-center gap-1 px-2 py-1 rounded-full border border-slate-700 bg-slate-900 text-slate-200 text-[10px] font-bold active:scale-95 transition"
+          triggerClassName="flex items-center gap-1 px-2 py-1 rounded-full border border-slate-700 bg-slate-900 text-slate-200 text-xs font-bold active:scale-95 transition"
           triggerContent={
             <>
               <Globe className="w-3.5 h-3.5 text-amber-400" />
@@ -158,7 +158,7 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
             currentUser?.picture ? (
               <img src={currentUser.picture} alt={currentUser.name} className="w-7 h-7 rounded-full object-cover" />
             ) : (
-              <span className="w-7 h-7 rounded-full bg-amber-500/20 text-amber-400 font-bold text-[11px] flex items-center justify-center">
+              <span className="w-7 h-7 rounded-full bg-amber-500/20 text-amber-400 font-bold text-xs flex items-center justify-center">
                 {currentUser ? currentUser.name.charAt(0).toUpperCase() : <User className="w-3.5 h-3.5" />}
               </span>
             )

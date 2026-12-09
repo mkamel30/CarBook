@@ -39,9 +39,17 @@ export default function RootLayout({
   return (
     <html lang="ar" dir="rtl" data-theme="material">
       <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+        {/* Cairo is self-hosted from /fonts (see globals.css @font-face), so the
+            only remote font host is gone: no network dependency at first paint,
+            and the APK renders the same Arabic as the web app. Preloaded with
+            `crossorigin` because font requests are always CORS-mode. */}
+        <link
+          rel="preload"
+          href="/fonts/cairo-arabic.woff2"
+          as="font"
+          type="font/woff2"
+          crossOrigin="anonymous"
+        />
       </head>
       <body className="min-h-screen bg-slate-900 text-slate-100 font-sans antialiased">
         <ThemeProvider>

@@ -72,7 +72,7 @@ export const DesktopHeader: React.FC<DesktopHeaderProps> = ({
           >
             <Bell className="w-3.5 h-3.5 text-amber-400" />
             {urgentCount > 0 && (
-              <span className="absolute -top-1.5 -right-1.5 bg-rose-500 text-white text-[9px] font-bold w-4 h-4 rounded-full flex items-center justify-center animate-pulse">
+              <span className="absolute -top-1.5 -right-1.5 bg-rose-500 text-white text-xs font-bold w-4 h-4 rounded-full flex items-center justify-center animate-pulse">
                 {urgentCount}
               </span>
             )}
