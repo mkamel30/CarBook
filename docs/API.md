@@ -354,6 +354,8 @@ Requires authentication. Returns the official geo-pricing preset for a country p
 ```
 Country resolution order: explicit `?country=`, else `?tz=` mapped through the timezone table (e.g. `Africa/Cairo` → `EG`), else `EG`.
 
+Prices come from the presets bundled in the app (`src/services/geoPricing.ts`), with the deployment's operator override applied on top when `CARBOOK_FUEL_PRICES_FILE` is configured (`src/services/fuelPriceOverrides.ts`). An override merges by fuel-type id and adds `updatedAt` / `source` to `current`; types it does not mention keep their bundled price. The offline shell asks this route on the server first and only falls back to its own bundle — marking that answer with `X-CarBook-Fuel-Source: bundled` so the UI does not claim a server update it never received. See [DEPLOYMENT.md](DEPLOYMENT.md) § 2 for the file format.
+
 ---
 
 ## 8. Backup — `/api/backup`

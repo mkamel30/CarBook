@@ -619,9 +619,13 @@ async function handleBackupRestore(db: Database, body: any, at: number): Promise
 }
 
 /**
- * GET /api/settings/fuel-prices — the server's route is a thin wrapper over the
- * bundled geoPricing presets, so the device answers it from the very same module
- * (same `current` + `supportedCountries` payload) instead of failing offline.
+ * GET /api/settings/fuel-prices — the bundled geoPricing presets, answered on
+ * device with the server's `current` + `supportedCountries` payload.
+ *
+ * This is the FALLBACK, not the answer: the bridge tries the server first, so an
+ * installed app picks up operator-updated prices without a new release. The
+ * `X-CarBook-Fuel-Source: bundled` header is what keeps the UI honest — without
+ * it the client would see a 200 and claim the numbers came from the server.
  */
 function handleFuelPrices(params: URLSearchParams): Response {
   const country = params.get('country');
@@ -629,7 +633,11 @@ function handleFuelPrices(params: URLSearchParams): Response {
   let resolved = country;
   if (!resolved && tz) resolved = detectCountryFromTimezone(tz);
   if (!resolved) resolved = 'EG';
-  return ok({ current: getFuelPresetsByCountry(resolved), supportedCountries: listSupportedCountries() });
+  return ok(
+    { current: getFuelPresetsByCountry(resolved), supportedCountries: listSupportedCountries() },
+    200,
+    { 'X-CarBook-Fuel-Source': 'bundled' },
+  );
 }
 
 function handleSettings(store: SettingsStore, method: string, body: any): Response {
@@ -699,6 +707,10 @@ export function createFetchBridge(deps: BridgeDeps): FetchHandler {
       ?? 'GET'
     ).toUpperCase();
     const { remote, pathname, search } = splitUrl(urlStr);
+    // URLSearchParams#toString() has no leading '?', so it must be re-attached —
+    // otherwise a forwarded query is glued onto the path and the server 404s.
+    const query = search.toString();
+    const serverPath = query ? `${pathname}?${query}` : pathname;
 
     // Never route an absolute cross-origin URL or a non-API path locally.
     if (remote || !pathname.startsWith('/api/')) {
@@ -714,7 +726,7 @@ export function createFetchBridge(deps: BridgeDeps): FetchHandler {
       // "Check for updates" always reported failure.
       || pathname === '/api/app-version'
     ) {
-      return forward(pathname + search.toString(), init, true);
+      return forward(serverPath, init, true);
     }
 
     const nowDate = (deps.now ?? (() => new Date()))();
@@ -735,8 +747,23 @@ export function createFetchBridge(deps: BridgeDeps): FetchHandler {
           return await handleReports(db, search);
         case '/api/settings':
           return handleSettings(settings, method, await readBody(input, init));
-        case '/api/settings/fuel-prices':
-          return method === 'GET' ? handleFuelPrices(search) : notImplemented(`GET /api/settings/fuel-prices (${method})`);
+        case '/api/settings/fuel-prices': {
+          if (method !== 'GET') return notImplemented(`GET /api/settings/fuel-prices (${method})`);
+          // Server first, so an installed app receives updated prices; the bundled
+          // presets are the fallback for offline / guest / server-error.
+          const remoteRes = await forward(serverPath, init, true);
+          if (remoteRes.ok) {
+            try {
+              const body = await remoteRes.clone().json();
+              if (body?.success && Array.isArray(body?.data?.current?.fuelTypes) && body.data.current.fuelTypes.length > 0) {
+                return remoteRes;
+              }
+            } catch {
+              // Not JSON — fall through to the bundled answer.
+            }
+          }
+          return handleFuelPrices(search);
+        }
         case '/api/backup':
           if (method === 'GET') return await handleBackupExport(db, nowIso);
           if (method === 'POST') return await handleBackupRestore(db, await readBody(input, init), at);

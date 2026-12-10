@@ -11,13 +11,16 @@ export type EnvelopeBody<T = unknown> =
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
-function respond(status: number, body: EnvelopeBody): Response {
-  return new Response(JSON.stringify(body), { status, headers: JSON_HEADERS });
+function respond(status: number, body: EnvelopeBody, headers?: Record<string, string>): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...JSON_HEADERS, ...(headers ?? {}) },
+  });
 }
 
-/** 200 `{ success:true, data }`. */
-export function ok<T>(data: T, status = 200): Response {
-  return respond(status, { success: true, data });
+/** 200 `{ success:true, data }`; `headers` lets a local answer mark its provenance. */
+export function ok<T>(data: T, status = 200, headers?: Record<string, string>): Response {
+  return respond(status, { success: true, data }, headers);
 }
 
 /** 200 `{ success:true, message }` — used by the delete / PATCH routes. */

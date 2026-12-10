@@ -12,6 +12,15 @@ export interface CountryFuelPreset {
   currencySymbol: string;
   flag: string;
   fuelTypes: FuelTypeItem[];
+  /**
+   * When the prices were last verified, and where they were read. Absent on the
+   * bundled presets: nobody recorded when those numbers were correct, and the UI
+   * says so instead of inventing a date. A server-side override supplies both
+   * (`CARBOOK_FUEL_PRICES_FILE`), which is what lets a price change reach every
+   * installed app without a new release.
+   */
+  updatedAt?: string;
+  source?: string;
 }
 
 export const COUNTRY_FUEL_PRESETS: Record<string, CountryFuelPreset> = {

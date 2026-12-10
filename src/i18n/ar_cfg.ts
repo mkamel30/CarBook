@@ -240,8 +240,15 @@ action_add_vehicle = إضافة سيارة أخرى
 btn_edit_vehicle = تعديل السيارة
 btn_delete_vehicle = حذف السيارة
 confirm_delete_vehicle = هل أنت متأكد من حذف هذه السيارة؟ سيتم حذف جميع سجلات الوقود والصيانة الخاصة بها نهائياً.
-detect_fuel_prices_btn = تحديد أسعار الوقود تلقائياً حسب موقعي
-detect_fuel_prices_success = تم تحديث أسعار الوقود بنجاح وفقاً لموقعك
+detect_fuel_prices_btn = جلب أسعار الوقود الحالية حسب موقعي
+detect_fuel_prices_success = تم تطبيق أسعار الوقود
+fuel_prices_fetching = جاري الجلب...
+fuel_prices_from_server = الأسعار من السيرفر
+fuel_prices_from_bundle = تعذر الوصول للسيرفر — الأسعار المدمجة مع هذا الإصدار
+fuel_prices_as_of = آخر تحقق {date}
+fuel_prices_no_date = بدون تاريخ تحقق
+fuel_prices_source = المصدر:
+fuel_prices_replace_confirm = سيتم استبدال أسعار الوقود التي عدّلتها يدوياً. هل تريد المتابعة؟
 country_select_label = الدولة / المنطقة لأسعار الوقود
 
 # Modals - Fuel Modal

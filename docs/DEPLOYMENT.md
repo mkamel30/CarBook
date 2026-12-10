@@ -61,6 +61,7 @@ Next.js reads `.env`, then `.env.production` when `NODE_ENV=production`, then re
 | `AI_BATCH_BUDGET_MS` | No | `25000` | The same ceiling for the batch lookups, checked between credentials. |
 | `AI_DOCTOR_MAX_TOKENS` | No | `700` | Output cap for the doctor (both forms). Generation time is linear in output length, so the cap is the single biggest latency lever. |
 | `CARBOOK_SERVER_URL` | **Android builds only** | the sslip.io default in `capacitor.config.ts` | Read at **build/`cap sync` time** by `capacitor.config.ts` to set the Capacitor WebView's `server.url` — it is baked into the APK, not looked up at runtime. Keep it in sync with the `server_url` string resource in `android/app/src/main/res/values/config.xml` that `MainActivity` uses for the auth deep link. |
+| `CARBOOK_FUEL_PRICES_FILE` | No | bundled presets | Absolute path to an operator-owned JSON file that overrides the bundled fuel prices. See "Updating fuel prices without a release" below. |
 
 With no AI key the app does not degrade to nothing: it falls back to the preseeded automotive database, the official specs cache (AI-derived rows are scoped to their owner), and clearly-labelled heuristics.
 
@@ -93,6 +94,29 @@ The turn budget is what makes rotation affordable: each attempt is capped by `mi
 Two non-obvious request-shape facts are encoded in `src/services/ai.ts` and pinned by `tests/aiPool.test.ts`: the OpenRouter host needs `reasoning: { effort: 'none' }` or the free nemotron models stream reasoning instead of an answer, and that key **must not** be sent to NVIDIA (it rejects the request body). `GET /api/settings` reports `hasServerKey` / `isAiReady` from the pool, so a deployment that is configured purely by `SERVER_*_MODELS` + env keys still shows as ready.
 
 `.env.example` in the repository root is the canonical annotated copy of the runtime variables in this table; `CARBOOK_SERVER_URL` is build-time only (§ Android) and deliberately absent from it.
+
+### Updating fuel prices without a release
+
+The country presets in `src/services/geoPricing.ts` are compiled into the app, and the Android shell is offline-first (no `server.url`), so a price change in the real world used to require a new APK. `CARBOOK_FUEL_PRICES_FILE` removes that: the server merges an operator-owned JSON file over the bundled presets, and every client that asks for prices gets the current numbers.
+
+```json
+{
+  "EG": {
+    "updatedAt": "2026-12-01",
+    "source": "Egyptian Ministry of Petroleum",
+    "fuelTypes": [
+      { "id": "gasoline_92", "name": "بنزين 92", "price": 25.75 },
+      { "id": "gasoline_95", "name": "بنزين 95", "price": 27.50 }
+    ]
+  }
+}
+```
+
+- **Merged by fuel-type id, never replaced.** Types the file does not mention keep their bundled price, so a fuel log that used `diesel` still resolves a price. A new id is added.
+- **A broken file cannot cost you prices.** Missing, unreadable, malformed JSON or a schema violation (non-positive price, no `updatedAt`, empty list) is logged once per change and the bundled presets are served.
+- **No restart.** The file is re-read when its mtime moves; editing it is enough. There is no authenticated endpoint that writes it — prices are operator config, not user data.
+- **The phone asks the server first.** Settings → fuel prices calls `GET /api/settings/fuel-prices`, and the offline shell forwards that route to the server before falling back to its own bundle. The UI states which one it got, and shows `updatedAt`/`source` when present.
+- **One-time caveat.** An installed APK built before this behaviour answers the route locally and will keep showing its bundled prices until it is updated; the override reaches every build that contains the server-first bridge.
 
 ---
 

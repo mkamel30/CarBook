@@ -240,8 +240,15 @@ action_add_vehicle = Add Another Vehicle
 btn_edit_vehicle = Edit Vehicle
 btn_delete_vehicle = Delete Vehicle
 confirm_delete_vehicle = Are you sure you want to delete this vehicle? All of its fuel and maintenance records will be deleted permanently.
-detect_fuel_prices_btn = Auto-detect fuel prices by location
-detect_fuel_prices_success = Fuel prices updated successfully for your region
+detect_fuel_prices_btn = Fetch current fuel prices for my location
+detect_fuel_prices_success = Fuel prices applied
+fuel_prices_fetching = Fetching...
+fuel_prices_from_server = Prices from the server
+fuel_prices_from_bundle = Server unreachable — prices bundled with this app version
+fuel_prices_as_of = as of {date}
+fuel_prices_no_date = no verification date
+fuel_prices_source = Source:
+fuel_prices_replace_confirm = This will replace the fuel prices you edited by hand. Continue?
 country_select_label = Country / Region for Fuel Pricing
 
 # Modals - Fuel Modal

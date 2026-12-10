@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { Globe, Check, Fuel, PlusCircle, Trash2, Settings, Bell, BellRing, UserCheck, LogOut, Palette, DatabaseBackup, Download, Upload, MapPin, Sparkles, ShieldAlert } from 'lucide-react';
-import { detectCountryFromTimezone, getFuelPresetsByCountry, listSupportedCountries } from '@/services/geoPricing';
+import { detectCountryFromTimezone, listSupportedCountries } from '@/services/geoPricing';
+import { loadFuelPreset } from '@/services/fuelPriceClient';
 import { useTranslation } from '@/i18n/context';
-import { localizedField } from '@/i18n/util';
+import { formatDate, localizedField } from '@/i18n/util';
+import { askConfirm } from '@/components/ui/ConfirmDialog';
 import { useTheme } from '@/theme/context';
 import { GoogleIcon } from '@/components/ui/GoogleIcon';
 import { pushToast } from '@/components/ui/Toast';
@@ -71,8 +73,11 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   const [backupError, setBackupError] = useState('');
   const [restoreMode, setRestoreMode] = useState<'merge' | 'replace'>('merge');
   const [replaceArmed, setReplaceArmed] = useState(false);
-  const [geoMsg, setGeoMsg] = useState('');
+  const [geoNote, setGeoNote] = useState<{ label: string; live: boolean; updatedAt?: string; source?: string } | null>(null);
+  const [fuelBusy, setFuelBusy] = useState(false);
   const [selectedCountryCode, setSelectedCountryCode] = useState('EG');
+  // Hand-edited prices must never be replaced by a preset fetch without asking.
+  const [fuelEdited, setFuelEdited] = useState(false);
   // A2: the offline shell publishes the live backup verdict on this channel
   // (mobile/src/main.tsx). On the plain web build nothing fires it, so it stays
   // null and the banner falls back to the signed-in/guest state below.
@@ -93,28 +98,39 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
       : 'set_data_not_backed_up';
   const safetyWarn = advice ? advice.warning : !currentUser;
 
+  // Asks the server for the country's prices and applies them. The bundled
+  // preset is only the fallback, and the note below says which one was used —
+  // the old version never left the device yet claimed a successful update.
+  const applyFuelPreset = async (code: string) => {
+    if (fuelBusy) return;
+    if (fuelEdited) {
+      const ok = await askConfirm({ message: t('fuel_prices_replace_confirm'), danger: true });
+      if (!ok) return;
+    }
+    setFuelBusy(true);
+    try {
+      const { preset, live } = await loadFuelPreset(code);
+      setSelectedCountryCode(code);
+      setSettings({ ...settings, fuelTypes: preset.fuelTypes });
+      setFuelEdited(false);
+      setGeoNote({
+        label: `${preset.flag} ${localizedField(lang, preset.nameAr, preset.nameEn)} (${preset.currencySymbol})`,
+        live,
+        updatedAt: preset.updatedAt,
+        source: preset.source,
+      });
+    } finally {
+      setFuelBusy(false);
+    }
+  };
+
   const handleAutoDetectFuel = () => {
     const tz = typeof Intl !== 'undefined' ? Intl.DateTimeFormat().resolvedOptions().timeZone : '';
-    const code = detectCountryFromTimezone(tz);
-    const preset = getFuelPresetsByCountry(code);
-    setSelectedCountryCode(code);
-    setSettings({
-      ...settings,
-      fuelTypes: preset.fuelTypes,
-    });
-    setGeoMsg(`${preset.flag} ${localizedField(lang, preset.nameAr, preset.nameEn)} (${preset.currencySymbol})`);
-    setTimeout(() => setGeoMsg(''), 4000);
+    void applyFuelPreset(detectCountryFromTimezone(tz));
   };
 
   const handleSelectCountryPreset = (code: string) => {
-    setSelectedCountryCode(code);
-    const preset = getFuelPresetsByCountry(code);
-    setSettings({
-      ...settings,
-      fuelTypes: preset.fuelTypes,
-    });
-    setGeoMsg(`${preset.flag} ${localizedField(lang, preset.nameAr, preset.nameEn)} (${preset.currencySymbol})`);
-    setTimeout(() => setGeoMsg(''), 4000);
+    void applyFuelPreset(code);
   };
 
   const handleExportBackup = async () => {
@@ -591,10 +607,11 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             <button
               type="button"
               onClick={handleAutoDetectFuel}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/30 text-xs font-medium transition"
+              disabled={fuelBusy}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/30 text-xs font-medium transition disabled:opacity-60"
             >
               <Sparkles className="w-3.5 h-3.5" />
-              {t('detect_fuel_prices_btn')}
+              {fuelBusy ? t('fuel_prices_fetching') : t('detect_fuel_prices_btn')}
             </button>
           </div>
 
@@ -602,7 +619,8 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             <select
               value={selectedCountryCode}
               onChange={(e) => handleSelectCountryPreset(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-xs text-slate-200 outline-none focus:border-amber-500"
+              disabled={fuelBusy}
+              className="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-xs text-slate-200 outline-none focus:border-amber-500 disabled:opacity-60"
             >
               {listSupportedCountries().map((c) => (
                 <option key={c.countryCode} value={c.countryCode}>
@@ -612,10 +630,26 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             </select>
           </div>
 
-          {geoMsg && (
-            <div className="text-xs text-emerald-400 bg-emerald-950/30 p-2 rounded border border-emerald-900/40 flex items-center gap-1.5">
-              <Check className="w-3.5 h-3.5" />
-              <span>{t('detect_fuel_prices_success')}: <strong>{geoMsg}</strong></span>
+          {geoNote && (
+            <div
+              className={`text-xs p-2 rounded border flex items-start gap-1.5 ${
+                geoNote.live
+                  ? 'text-emerald-400 bg-emerald-950/30 border-emerald-900/40'
+                  : 'text-amber-300 bg-amber-950/30 border-amber-900/40'
+              }`}
+            >
+              <Check className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+              <span className="min-w-0">
+                <span>{t('detect_fuel_prices_success')}: <strong>{geoNote.label}</strong></span>
+                <span className="block text-slate-400 mt-0.5 leading-relaxed">
+                  {geoNote.live ? t('fuel_prices_from_server') : t('fuel_prices_from_bundle')}
+                  {' · '}
+                  {geoNote.updatedAt
+                    ? t('fuel_prices_as_of', { date: formatDate(geoNote.updatedAt, lang) })
+                    : t('fuel_prices_no_date')}
+                  {geoNote.source ? ` · ${t('fuel_prices_source')} ${geoNote.source}` : ''}
+                </span>
+              </span>
             </div>
           )}
         </div>
@@ -634,6 +668,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                 onChange={(e) => {
                   const updated = [...settings.fuelTypes];
                   updated[idx].name = e.target.value;
+                  setFuelEdited(true);
                   setSettings({ ...settings, fuelTypes: updated });
                 }}
               />
@@ -648,6 +683,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                   onChange={(e) => {
                     const updated = [...settings.fuelTypes];
                     updated[idx].price = Number(e.target.value);
+                    setFuelEdited(true);
                     setSettings({ ...settings, fuelTypes: updated });
                   }}
                 />
@@ -659,6 +695,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                 type="button"
                 onClick={() => {
                   const updated = settings.fuelTypes.filter((_: any, i: number) => i !== idx);
+                  setFuelEdited(true);
                   setSettings({ ...settings, fuelTypes: updated });
                 }}
                 className="text-rose-400 hover:text-rose-300 p-1.5 hover:bg-slate-800 rounded shrink-0 transition"
@@ -673,6 +710,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             type="button"
             onClick={() => {
               const newId = `fuel_${Date.now()}`;
+              setFuelEdited(true);
               setSettings({
                 ...settings,
                 fuelTypes: [

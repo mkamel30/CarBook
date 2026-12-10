@@ -1,9 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import {
-  detectCountryFromTimezone,
-  getFuelPresetsByCountry,
-  listSupportedCountries,
-} from '@/services/geoPricing';
+import { detectCountryFromTimezone } from '@/services/geoPricing';
+import { getFuelPreset, listFuelPresets } from '@/services/fuelPriceOverrides';
 import { authErrorResponse, requireUser } from '@/services/authz';
 
 export async function GET(req: NextRequest) {
@@ -20,8 +17,8 @@ export async function GET(req: NextRequest) {
       resolvedCountry = 'EG';
     }
 
-    const preset = getFuelPresetsByCountry(resolvedCountry);
-    const supportedCountries = listSupportedCountries();
+    const preset = getFuelPreset(resolvedCountry);
+    const supportedCountries = listFuelPresets();
 
     return NextResponse.json({
       success: true,

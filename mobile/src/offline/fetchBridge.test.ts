@@ -189,9 +189,20 @@ describe('offline fetch bridge: server-shaped envelopes', () => {
     expect(typeof env.error).toBe('string');
   });
 
-  it('serves the fuel-prices presets locally so the country picker works offline', async () => {
-    const res = await bridge('/api/settings/fuel-prices');
+  it('serves the fuel-prices presets locally when the server cannot answer', async () => {
+    const offline = createFetchBridge({
+      db: makeDatabase(),
+      settings: makeMemorySettingsStore(),
+      serverBaseUrl: 'https://srv.test',
+      passthroughFetch: (async () => new Response('{}', { status: 200 })) as typeof fetch,
+      isOnline: () => false,
+      now: () => NOW,
+    });
+
+    const res = await offline('/api/settings/fuel-prices');
     expect(res.status).toBe(200);
+    // The client reads this header to avoid claiming a server update it never got.
+    expect(res.headers.get('x-carbook-fuel-source')).toBe('bundled');
     const env = await envelope(res);
     expect(env.success).toBe(true);
     // Same payload as the server route, from the same geoPricing module.
@@ -199,10 +210,88 @@ describe('offline fetch bridge: server-shaped envelopes', () => {
     expect(Array.isArray(env.data.supportedCountries)).toBe(true);
     expect(env.data.supportedCountries.length).toBeGreaterThan(1);
 
-    const sa = await envelope(await bridge('/api/settings/fuel-prices?country=SA'));
+    const sa = await envelope(await offline('/api/settings/fuel-prices?country=SA'));
     expect(sa.data.current.countryCode).toBe('SA');
-    const tz = await envelope(await bridge('/api/settings/fuel-prices?tz=Asia/Riyadh'));
+    const tz = await envelope(await offline('/api/settings/fuel-prices?tz=Asia/Riyadh'));
     expect(tz.data.current.countryCode).toBe('SA');
+  });
+});
+
+describe('offline fetch bridge: fuel prices prefer the server', () => {
+  function fuelBridge(passthroughFetch: typeof fetch, isOnline: () => boolean = () => true): FetchHandler {
+    return createFetchBridge({
+      db: makeDatabase(),
+      settings: makeMemorySettingsStore(),
+      serverBaseUrl: 'https://srv.test',
+      passthroughFetch,
+      isOnline,
+      now: () => NOW,
+    });
+  }
+
+  const serverBody = (price: number) =>
+    JSON.stringify({
+      success: true,
+      data: {
+        current: {
+          countryCode: 'EG',
+          nameEn: 'Egypt',
+          nameAr: 'مصر',
+          currency: 'EGP',
+          currencySymbol: 'ج.م',
+          flag: '🇪🇬',
+          updatedAt: '2026-12-01',
+          source: 'operator file',
+          fuelTypes: [{ id: 'gasoline_92', name: 'بنزين 92', price }],
+        },
+        supportedCountries: [],
+      },
+    });
+
+  it('forwards the request and returns the server prices untouched', async () => {
+    const seen: string[] = [];
+    const bridge = fuelBridge((async (input: any) => {
+      seen.push(String(typeof input === 'string' ? input : input.url));
+      return new Response(serverBody(25.5), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }) as typeof fetch);
+
+    const res = await bridge('/api/settings/fuel-prices?country=EG');
+    expect(res.status).toBe(200);
+    expect(seen).toEqual(['https://srv.test/api/settings/fuel-prices?country=EG']);
+    // A server answer must NOT be labelled as bundled.
+    expect(res.headers.get('x-carbook-fuel-source')).toBeNull();
+    const env = await envelope(res);
+    expect(env.data.current.fuelTypes[0].price).toBe(25.5);
+    expect(env.data.current.updatedAt).toBe('2026-12-01');
+  });
+
+  it('falls back to the bundled presets for a guest (401), a 5xx, or an unusable body', async () => {
+    for (const answer of [
+      new Response(JSON.stringify({ success: false, error: 'Unauthorized' }), { status: 401 }),
+      new Response('boom', { status: 500 }),
+      new Response(JSON.stringify({ success: true, data: { current: { fuelTypes: [] } } }), { status: 200 }),
+      new Response('not json at all', { status: 200 }),
+    ]) {
+      const bridge = fuelBridge((async () => answer.clone()) as typeof fetch);
+      const res = await bridge('/api/settings/fuel-prices?country=EG');
+      expect(res.status).toBe(200);
+      expect(res.headers.get('x-carbook-fuel-source')).toBe('bundled');
+      const env = await envelope(res);
+      expect(env.data.current.countryCode).toBe('EG');
+      expect(env.data.current.fuelTypes.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('never touches the network while offline', async () => {
+    let called = false;
+    const bridge = fuelBridge((async () => {
+      called = true;
+      return new Response(serverBody(25.5), { status: 200 });
+    }) as typeof fetch, () => false);
+
+    const res = await bridge('/api/settings/fuel-prices');
+    expect(called).toBe(false);
+    expect(res.headers.get('x-carbook-fuel-source')).toBe('bundled');
   });
 });
 
