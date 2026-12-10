@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Globe, Check, Fuel, PlusCircle, Trash2, Settings, Bell, BellRing, UserCheck, LogOut, Palette, DatabaseBackup, Download, Upload, MapPin, Sparkles, ShieldAlert } from 'lucide-react';
 import { detectCountryFromTimezone, listSupportedCountries } from '@/services/geoPricing';
 import { loadFuelPreset } from '@/services/fuelPriceClient';
+import { decimalTextToNumber, normalizeDecimalText } from '@/services/decimalText';
 import { useTranslation } from '@/i18n/context';
 import { formatDate, localizedField } from '@/i18n/util';
 import { askConfirm } from '@/components/ui/ConfirmDialog';
@@ -78,6 +79,11 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   const [selectedCountryCode, setSelectedCountryCode] = useState('EG');
   // Hand-edited prices must never be replaced by a preset fetch without asking.
   const [fuelEdited, setFuelEdited] = useState(false);
+  // Exactly what the user has typed in each price box, keyed by the row id. A
+  // price must stay a number in the stored settings, but the field has to keep
+  // an in-progress "26." (and the Arabic "٫" a number input drops) on screen —
+  // see src/services/decimalText.ts.
+  const [priceText, setPriceText] = useState<Record<string, string>>({});
   // A2: the offline shell publishes the live backup verdict on this channel
   // (mobile/src/main.tsx). On the plain web build nothing fires it, so it stays
   // null and the banner falls back to the signed-in/guest state below.
@@ -112,6 +118,9 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
       const { preset, live } = await loadFuelPreset(code);
       setSelectedCountryCode(code);
       setSettings({ ...settings, fuelTypes: preset.fuelTypes });
+      // The rows now hold the preset's numbers, so no typed text may still be
+      // showing over them.
+      setPriceText({});
       setFuelEdited(false);
       setGeoNote({
         label: `${preset.flag} ${localizedField(lang, preset.nameAr, preset.nameEn)} (${preset.currencySymbol})`,
@@ -655,9 +664,11 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         </div>
 
         <div className="space-y-3">
-          {settings.fuelTypes?.map((ft: any, idx: number) => (
+          {settings.fuelTypes?.map((ft: any, idx: number) => {
+            const rowKey = String(ft.id ?? idx);
+            return (
             <div
-              key={ft.id || idx}
+              key={rowKey}
               className="flex items-center gap-2 sm:gap-3 bg-slate-900/60 p-2 sm:p-2.5 rounded-lg border border-slate-800"
             >
               <input
@@ -674,15 +685,16 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               />
               <div className="flex items-center gap-1.5 shrink-0">
                 <input
-                  type="number"
-                  step="any"
-                  min="0"
+                  type="text"
+                  inputMode="decimal"
                   placeholder={t('ph_price')}
                   className="w-16 sm:w-20 bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-xs text-slate-200 font-mono outline-none focus:border-amber-500 text-center"
-                  value={ft.price}
+                  value={priceText[rowKey] ?? (ft.price === undefined || ft.price === null ? '' : String(ft.price))}
                   onChange={(e) => {
+                    const raw = normalizeDecimalText(e.target.value);
+                    setPriceText((drafts) => ({ ...drafts, [rowKey]: raw }));
                     const updated = [...settings.fuelTypes];
-                    updated[idx].price = Number(e.target.value);
+                    updated[idx] = { ...updated[idx], price: decimalTextToNumber(raw) };
                     setFuelEdited(true);
                     setSettings({ ...settings, fuelTypes: updated });
                   }}
@@ -704,7 +716,8 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                 <Trash2 className="w-4 h-4" />
               </button>
             </div>
-          ))}
+            );
+          })}
 
           <button
             type="button"

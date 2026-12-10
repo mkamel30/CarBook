@@ -80,6 +80,26 @@ describe('scoped mobile CORS (bundled Capacitor origin)', () => {
     }
   });
 
+  // The price lookup is the route the offline shell forwards server-first, so a
+  // response the WebView cannot read is indistinguishable from being offline:
+  // Settings says "server unreachable" even for a signed-in user on a working
+  // connection. A 401 must therefore be readable too — that is what lets the
+  // bridge fall back to the bundle deliberately instead of opaquely.
+  it('tags the fuel-prices lookup for the mobile origin, including its auth failures', async () => {
+    const { GET: fuelPrices } = await import('@/app/api/settings/fuel-prices/route');
+
+    const guest = await fuelPrices(
+      req('https://srv/api/settings/fuel-prices?country=EG', { headers: { origin: MOBILE } }),
+    );
+    expect(guest.status).toBe(401);
+    expect(guest.headers.get('access-control-allow-origin')).toBe(MOBILE);
+    expect(guest.headers.get('access-control-allow-credentials')).toBeNull();
+
+    const web = await fuelPrices(req('https://srv/api/settings/fuel-prices?country=EG'));
+    expect(web.status).toBe(401);
+    expect(web.headers.get('access-control-allow-origin')).toBeNull();
+  });
+
   it('every mobile-facing route exports OPTIONS so preflights reach the wrapper', async () => {
     const routes = [
       '@/app/api/auth/me/route',
@@ -92,6 +112,7 @@ describe('scoped mobile CORS (bundled Capacitor origin)', () => {
       '@/app/api/ai/manual/route',
       '@/app/api/ai/extract/route',
       '@/app/api/app-version/route',
+      '@/app/api/settings/fuel-prices/route',
     ];
     for (const spec of routes) {
       const mod = await import(spec);
