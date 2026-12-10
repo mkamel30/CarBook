@@ -13,9 +13,11 @@
         <item name="windowActionBar">false</item>
         <item name="windowNoTitle">true</item>
         <item name="android:background">@null</item>
-        <!-- Dark window behind the edge-to-edge WebView: no white flash on
-             launch and no light strip behind the status/gesture bars. -->
-        <item name="android:windowBackground">#090D16</item>
+        <!-- Same navy as the splash plate (windowSplashScreenBackground) and the
+             launcher icon background, so the hand-off from the system splash to
+             the WebView never flashes a second colour. The web splash in
+             mobile/index.html paints the same hex before the bundle loads. -->
+        <item name="android:windowBackground">#121D2F</item>
     </style>
 
 

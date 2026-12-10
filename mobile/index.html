@@ -10,9 +10,62 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>CarBook (offline)</title>
+    <!--
+      The launch splash. It is inline on purpose: it must paint before any
+      module is fetched, and it must not depend on the app bundle — a boot
+      failure would otherwise leave the user staring at a splash forever.
+
+      #121D2F is the Android system splash plate (styles.xml
+      windowSplashScreenBackground) and the launcher icon's own background
+      (ic_launcher_background), so the hand-off from the platform splash to this
+      one changes the artwork, never the colour.
+    -->
+    <style>
+      html, body { margin: 0; background: #121D2F; }
+      #carbook-splash {
+        position: fixed; inset: 0; z-index: 9999;
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        background: #121D2F;
+        transition: opacity 380ms ease;
+      }
+      #carbook-splash.is-hidden { opacity: 0; pointer-events: none; }
+      #carbook-splash img { width: min(74vw, 320px); height: auto; }
+      #carbook-splash .bar {
+        margin-top: 30px; width: 132px; height: 3px; border-radius: 999px;
+        background: rgba(255, 255, 255, 0.09); overflow: hidden;
+      }
+      #carbook-splash .bar i {
+        display: block; width: 38%; height: 100%; border-radius: 999px;
+        background: #F59E0B; animation: carbook-splash-slide 1.15s ease-in-out infinite;
+      }
+      @keyframes carbook-splash-slide {
+        0% { transform: translateX(-110%); }
+        100% { transform: translateX(280%); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #carbook-splash .bar i { animation: none; width: 100%; opacity: 0.55; }
+      }
+    </style>
   </head>
   <body>
     <div id="root"></div>
+    <div id="carbook-splash" role="status" aria-label="CarBook">
+      <img src="/logo-wordmark.png" alt="CarBook" />
+      <span class="bar"><i></i></span>
+    </div>
+    <script>
+      // The shell hides the splash as soon as the app has its first data
+      // (mobile/src/splash.ts). This timer is the guarantee that a failed boot
+      // cannot strand the user on it.
+      window.carbookHideSplash = function () {
+        var el = document.getElementById('carbook-splash');
+        if (!el || el.getAttribute('data-state') === 'hiding') return;
+        el.setAttribute('data-state', 'hiding');
+        el.classList.add('is-hidden');
+        setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 420);
+      };
+      setTimeout(window.carbookHideSplash, 6000);
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
