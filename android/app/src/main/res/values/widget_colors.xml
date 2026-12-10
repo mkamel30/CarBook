@@ -1,0 +1,21 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <!--
+      Widget palette. #121d2f is the same navy as the splash plate, the launcher
+      icon background and the WebView window background (see styles.xml), so the
+      widget reads as part of the app instead of a second theme.
+    -->
+    <color name="widget_bg">#121D2F</color>
+    <color name="widget_stroke">#26364F</color>
+    <color name="widget_text">#F8FAFC</color>
+    <color name="widget_text_muted">#93A5BC</color>
+    <color name="widget_brand">#F59E0B</color>
+    <color name="widget_chip_overdue_bg">#5B1D1D</color>
+    <color name="widget_chip_overdue_text">#FCA5A5</color>
+    <color name="widget_chip_due_bg">#57400F</color>
+    <color name="widget_chip_due_text">#FCD34D</color>
+    <color name="widget_chip_ok_bg">#14402B</color>
+    <color name="widget_chip_ok_text">#6EE7B7</color>
+    <color name="widget_chip_none_bg">#1E2B41</color>
+    <color name="widget_chip_none_text">#9FB0C8</color>
+</resources>

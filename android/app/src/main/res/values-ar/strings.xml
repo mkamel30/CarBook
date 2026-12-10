@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="widget_description">الصيانة القادمة وقراءة العداد والاستهلاك بنظرة واحدة، وزر الإضافة يسجّل تفويلة بلمسة</string>
+    <string name="widget_placeholder">افتح CarBook لتظهر سيارتك هنا</string>
+    <string name="widget_add_fuel">إضافة تزوّد بالوقود</string>
+</resources>

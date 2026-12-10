@@ -10,6 +10,7 @@ import {
   renewBearer,
   RENEW_WINDOW_MS,
   runAccountHandoff,
+  scrubCredentialParams,
   shouldRenewBearer,
   type AccountBearer,
   type BearerStore,
@@ -163,6 +164,30 @@ describe('parseAuthCode', () => {
   it('trims and survives a code that needs URL decoding', () => {
     const padded = `${CODE}%3D%3D`;
     expect(parseAuthCode(`?${AUTH_CODE_PARAM}=${padded}`)).toBe(`${CODE}==`);
+  });
+});
+
+describe('scrubCredentialParams', () => {
+  it('erases every redeemable key and nothing else', () => {
+    expect(scrubCredentialParams(`?${AUTH_CODE_PARAM}=${CODE}`)).toBe('');
+    expect(scrubCredentialParams(`?code=${CODE}`)).toBe('');
+    expect(scrubCredentialParams('?token=abc.def.ghi')).toBe('');
+    expect(scrubCredentialParams(`?${AUTH_CODE_PARAM}=${CODE}&keep=2`)).toBe('?keep=2');
+    expect(scrubCredentialParams('?action=add-fuel&token=x')).toBe('?action=add-fuel');
+  });
+
+  it('keeps the widget launch action alive through boot', () => {
+    // MainActivity can hand over both at once: the code is redeemed and erased,
+    // the action stays for the mounted app to consume.
+    expect(scrubCredentialParams(`?auth_code=${CODE}&action=add-fuel`)).toBe('?action=add-fuel');
+  });
+
+  it('returns an empty query for nothing, bare queries and unparseable input', () => {
+    expect(scrubCredentialParams(null)).toBe('');
+    expect(scrubCredentialParams(undefined)).toBe('');
+    expect(scrubCredentialParams('')).toBe('');
+    expect(scrubCredentialParams('action=add-fuel')).toBe('?action=add-fuel');
+    expect(scrubCredentialParams('?')).toBe('');
   });
 });
 

@@ -4,4 +4,14 @@
     <string name="title_activity_main">CarBook</string>
     <string name="package_name">com.mkamel.carbook</string>
     <string name="custom_url_scheme">com.mkamel.carbook</string>
+    <!-- Home-screen widget. These two follow the SYSTEM locale (the in-app
+         language switch is a WebView setting the native side cannot see), and
+         only cover the picker description plus the pre-refresh placeholder: the
+         app pushes fully localized strings for everything else. -->
+    <string name="widget_description">Next service, odometer and fuel use at a glance, with a one-tap + to log a fill-up</string>
+    <string name="widget_placeholder">Open CarBook to load your vehicle here</string>
+    <!-- Accessibility name of the quick-add button. The glyph itself is "+" in every
+         language, so it lives in the default folder only and never needs a translation. -->
+    <string name="widget_add_fuel">Add a fuel fill-up</string>
+    <string name="widget_add_fuel_glyph" translatable="false">+</string>
 </resources>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Circular plate for the quick-add "+" in the card header. Filled with the brand
+  amber (same value as the CARBOOK wordmark) so the one tappable action on the card
+  reads as a button; RemoteViews has no pressed state, so contrast carries it.
+-->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
+    <solid android:color="@color/widget_brand" />
+    <size android:width="26dp" android:height="26dp" />
+</shape>

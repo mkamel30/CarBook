@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  updatePeriodMillis is 0 on purpose: the platform's minimum is 30 minutes and a
+  widget that polls cannot read this app's data anyway (it lives in a WebView
+  localStorage snapshot). The shell pushes a new snapshot on every write, so the
+  card is current the moment the user saves a log. At each platform update, and
+  at reboot or "widget added", the provider repaints from the stored snapshot.
+
+  minHeight is the measured content height (158dp at a 3-cell width), not the
+  3x2 grid default: a shorter slot would clip the stamp line at the bottom.
+-->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/widget_description"
+    android:initialLayout="@layout/widget_carbook"
+    android:minHeight="160dp"
+    android:minWidth="250dp"
+    android:previewImage="@mipmap/ic_launcher"
+    android:previewLayout="@layout/widget_carbook"
+    android:resizeMode="none"
+    android:targetCellHeight="2"
+    android:targetCellWidth="3"
+    android:updatePeriodMillis="0"
+    android:widgetCategory="home_screen" />

@@ -59,6 +59,25 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
+
+        <!--
+          Home-screen widget. The app pushes its rendered snapshot to the
+          provider (CarBookWidget.java + CarBookWidgetProvider.java); the widget
+          process never reads the WebView database or touches the network.
+          exported=true is required: the launcher, not this app, broadcasts the
+          APPWIDGET_UPDATE that starts it.
+        -->
+        <receiver
+            android:name=".CarBookWidgetProvider"
+            android:exported="true"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/carbook_widget_info" />
+        </receiver>
     </application>
 
     <!-- Permissions -->

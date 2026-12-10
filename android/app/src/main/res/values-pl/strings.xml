@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="widget_description">Następny serwis, przebieg i spalanie jednym spojrzeniem, a przycisk + zapisuje tankowanie</string>
+    <string name="widget_placeholder">Otwórz CarBook, aby tutaj wyświetlić pojazd</string>
+    <string name="widget_add_fuel">Dodaj tankowanie</string>
+</resources>

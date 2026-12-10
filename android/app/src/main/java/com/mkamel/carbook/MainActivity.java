@@ -7,24 +7,31 @@ import androidx.core.splashscreen.SplashScreen;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
+
+    /** Origin the bundled shell is served from; see mobile/capacitor.config.ts. */
+    private static final String LOCAL_SHELL = "https://localhost/";
+    /** carbook://add-fuel — the home-screen widget's quick-add button. */
+    private static final String ADD_FUEL_HOST = "add-fuel";
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         // App-local plugins must be registered before the bridge is built.
         registerPlugin(ApkUpdater.class);
         registerPlugin(FileSaver.class);
+        registerPlugin(CarBookWidget.class);
         // Applies postSplashScreenTheme once the branded splash dismisses.
         SplashScreen.installSplashScreen(this);
         super.onCreate(savedInstanceState);
-        handleAuthIntent(getIntent());
+        handleDeepLink(getIntent());
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        handleAuthIntent(intent);
+        handleDeepLink(intent);
     }
 
-    private void handleAuthIntent(Intent intent) {
+    private void handleDeepLink(Intent intent) {
         if (intent == null) return;
         Uri uri = intent.getData();
         if (uri == null) return;
@@ -32,6 +39,14 @@ public class MainActivity extends BridgeActivity {
         String code = null;
         String legacyToken = null;
         if ("carbook".equalsIgnoreCase(uri.getScheme())) {
+            if (ADD_FUEL_HOST.equalsIgnoreCase(uri.getHost())) {
+                // Widget "+": reload the LOCAL shell with the launch action so the
+                // boot code opens the fuel-entry form. Same reason as the OAuth handoff
+                // below — loading the server URL would trade the local bearer session
+                // for a cookie origin the bundled app cannot use.
+                loadInWebView(LOCAL_SHELL + "?action=" + ADD_FUEL_HOST);
+                return;
+            }
             code = uri.getQueryParameter("code");
             legacyToken = uri.getQueryParameter("token");
         } else if ("https".equalsIgnoreCase(uri.getScheme())
@@ -49,7 +64,7 @@ public class MainActivity extends BridgeActivity {
             // the boot handoff can POST it to /api/auth/token-login and store the
             // bearer. Loading the server URL here instead would drop a
             // server-origin cookie the local origin can never send.
-            loadInWebView("https://localhost/?auth_code=" + Uri.encode(code));
+            loadInWebView(LOCAL_SHELL + "?auth_code=" + Uri.encode(code));
             return;
         }
 

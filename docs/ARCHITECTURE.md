@@ -68,6 +68,8 @@ mobile/               Vite + React 18 + WatermelonDB 0.28 + LokiJS
                         schema.ts · models.ts · database.ts · writer.ts
   src/offline/          fetchBridge.ts (answers the web UI's /api fetches from
                         WatermelonDB) · syncBoot.ts · mappers.ts · settingsStore.ts
+  src/widget/           widgetModel.ts (renders the home-screen card as plain
+                        JSON) · widgetSync.ts (pushes it to the native plugin)
   src/                  App.tsx (mounts the real web page), main.tsx
 ```
 
@@ -223,6 +225,7 @@ One convention that is easy to get wrong: content branches on `lang !== 'ar'`, n
 | Android launcher | `android/app/src/main/res/mipmap-{m,h,xh,xxh,xxxh}dpi/ic_launcher{,_round,_foreground}.png` | Legacy PNGs (minSdk 24) plus adaptive foregrounds at 108/162/216/324/432 px; `mipmap-anydpi-v26/*.xml` composites the foreground over `@color/ic_launcher_background`. |
 | Splash | `android/app/src/main/res/values/styles.xml` | androidx core-splashscreen draws `@mipmap/ic_launcher` on `windowSplashScreenBackground`, which must equal `ic_launcher_background` (`#121d2f`) or the icon plate reads as a box. `capacitor.config.ts` `android.backgroundColor` matches it too. |
 | Bundled shell copies | `mobile/public/logo.png`, `logo-wordmark.png`, `logo-brand.png` | The Capacitor WebView resolves `/…` against `mobile/dist`, so any asset used by shared components must exist there as well as in `public/`. |
+| Home-screen widget | `mobile/src/widget/widgetModel.ts` · `widgetSync.ts`, `android/…/CarBookWidget.java` · `CarBookWidgetProvider.java` | The launcher process cannot read the WebView's LokiJS snapshot, so the shell renders a small JSON document — already localized, unit-formatted and status-evaluated — and pushes it through the plugin into SharedPreferences. The provider only lays text out and picks the urgency colour, which is why the card can never disagree with the app. A read that fails is reported, not published: the last snapshot stays on screen rather than being blanked by one bad round-trip. The card's `+` fires `carbook://add-fuel`; `MainActivity` reloads the bundled shell as `https://localhost/?action=add-fuel`, and `src/domain/launchAction.ts` reads it once at mount and opens the app's own fuel-entry form — the widget has no second write path. |
 
 There is no SVG icon and no `drawable*/splash.png` any more: the old `public/icons/icon.svg` and the eleven unreferenced splash bitmaps were deleted with the switch, and nothing in `res/`, the manifest, or Gradle names them. Regeneration is a one-off Sharp pass over the two masters (resize → rounded/circle masks → luminance key → ICO assembly); Sharp is not a declared dependency, so re-generating needs `npx --yes sharp@0.35.5`-style ad-hoc tooling rather than a repo script.
 

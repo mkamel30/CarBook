@@ -97,6 +97,30 @@ export function parseAuthCode(search: string | null | undefined): string | null 
   return code.length >= 32 && code.length <= 200 ? code : null;
 }
 
+/** Query keys that carry something redeemable — the only ones boot has to erase. */
+const CREDENTIAL_PARAMS = [AUTH_CODE_PARAM, 'code', 'token'];
+
+/**
+ * The URL left after boot: redeemable credentials gone, everything else intact.
+ *
+ * Clearing the whole query string used to be enough, but the widget's "+" arrives
+ * as `?action=add-fuel`, and whether React had mounted yet when the scrub ran was
+ * pure timing. Deleting only the credentials makes the launch action readable no
+ * matter which of the two gets there first; the app consumes and strips it itself.
+ */
+export function scrubCredentialParams(search: string | null | undefined): string {
+  if (!search) return '';
+  let params: URLSearchParams;
+  try {
+    params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+  } catch {
+    return '';
+  }
+  for (const key of CREDENTIAL_PARAMS) params.delete(key);
+  const rest = params.toString();
+  return rest ? `?${rest}` : '';
+}
+
 function b64urlJson(part: string): any | null {
   try {
     const padded = part.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(part.length / 4) * 4, '=');

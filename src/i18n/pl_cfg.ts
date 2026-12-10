@@ -517,6 +517,17 @@ notif_status_native = Powiadomienia systemowe są włączone na tym urządzeniu
 notif_status_web = Powiadomienia przeglądarki
 notif_native_permission_denied = Brak zgody na powiadomienia na tym urządzeniu. Włącz ją w ustawieniach systemowych i uruchom aplikację ponownie.
 notif_btn_enable_system = Włącz powiadomienia systemowe
+
+# Widżet ekranu głównego
+widget_next_service = Następny serwis
+widget_due_in_km = za {km} km
+widget_status_ok = W terminie
+widget_due_on = termin {date}
+widget_no_service_due = Brak zaplanowanych serwisów
+widget_avg_consumption = Średnie spalanie
+widget_last_fill = Ostatnie tankowanie
+widget_description = Następny serwis, przebieg i spalanie jednym spojrzeniem, a przycisk + zapisuje tankowanie
+widget_as_of = zaktualizowano {date}
 `;
 
 export default plRaw;

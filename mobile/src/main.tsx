@@ -20,12 +20,15 @@ import {
   isBearerExpired,
   renewBearer,
   runAccountHandoff,
+  scrubCredentialParams,
   shouldRenewBearer,
   type AccountBearer,
   type BearerStore,
 } from './offline/authBridge';
 import { SERVER_BASE_URL } from './offline/config';
+import { hideSplashOnFirstData } from './splash';
 import { createScheduleAlerter } from './offline/scheduleAlerts';
+import { createNativePublisher, createWidgetSync } from './widget/widgetSync';
 import { createBackHandler } from './offline/backButton';
 import { requestPersistentStorage } from './offline/storageGuard';
 import { createAutoBackup } from './offline/dataSafety';
@@ -127,7 +130,7 @@ function bootstrap() {
     serverBaseUrl: SERVER_BASE_URL,
     passthroughFetch: networkFetch,
   });
-  installFetchBridge(bridge);
+  installFetchBridge(hideSplashOnFirstData(bridge));
 
   const boot = createSyncBoot({
     db,
@@ -137,7 +140,7 @@ function bootstrap() {
     baseUrl: SERVER_BASE_URL,
     fetchImpl: networkFetch,
   });
-  return { boot, bearerStore, originalFetch };
+  return { boot, bearerStore, originalFetch, bridge };
 }
 
 const shell = typeof window !== 'undefined' ? bootstrap() : null;
@@ -177,7 +180,7 @@ if (shell) {
 // path never waits on the network.
 async function startWithHandoff(): Promise<void> {
   if (!shell) return;
-  const { boot, bearerStore, originalFetch } = shell;
+  const { boot, bearerStore, originalFetch, bridge } = shell;
   const sinceStore = makeWebSinceStore();
   const search = window.location.search;
   try {
@@ -211,8 +214,13 @@ async function startWithHandoff(): Promise<void> {
     }
   } finally {
     // Never leave a redeemable code in the address bar: a reload would replay
-    // a single-use code and surface a bogus "login failed".
-    if (search) window.history.replaceState(null, '', window.location.pathname + window.location.hash);
+    // a single-use code and surface a bogus "login failed". Only the credentials
+    // are erased, and from the CURRENT query — a launch action (?action=add-fuel)
+    // has to outlive this block, but the app may already have consumed it, and
+    // rewriting the boot-time string would put it back.
+    if (search) {
+      window.history.replaceState(null, '', window.location.pathname + scrubCredentialParams(window.location.search) + window.location.hash);
+    }
   }
   boot.start();
 
@@ -252,6 +260,19 @@ async function startWithHandoff(): Promise<void> {
     },
   });
   alerter.start();
+
+  // Home-screen card. The launcher's process cannot open this WebView's LokiJS
+  // snapshot, so the shell pushes a rendered, fully localized document instead —
+  // on every local write, when the language changes, and after a sync round
+  // pulls a server edit. On web there is no widget, so nothing is scheduled.
+  const widget = createWidgetSync({ bridge, publisher: createNativePublisher() });
+  widget.start();
+  let lastSeenSync = boot.getStatus().lastSyncedAt;
+  boot.subscribe((s) => {
+    if (s.lastSyncedAt === lastSeenSync) return;
+    lastSeenSync = s.lastSyncedAt;
+    void widget.refresh();
+  });
 
   // §4 hardware Back: close the topmost overlay first, exit only when none is open.
   // The listener reads the shared overlay stack live, so registering it here (before

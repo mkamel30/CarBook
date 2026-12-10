@@ -56,6 +56,7 @@ import {
   shouldShowUrgentBanner,
   minOdometerFor,
 } from '@/hooks/workbenchModel';
+import { consumeLaunchAction, type LaunchAction } from '@/domain/launchAction';
 
 type TabKey = 'overview' | 'fuel' | 'maintenance' | 'alerts' | 'manual' | 'doctor' | 'report' | 'settings';
 
@@ -149,6 +150,32 @@ export default function WorkbenchPage() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedVehicle]);
+
+  // Home-screen widget `+`: the deep link reloads the bundled shell with
+  // ?action=add-fuel. The parameter is consumed at mount so a reload or Android
+  // Back cannot reopen the form, but the modal itself waits for a vehicle —
+  // openAddFuelModal prefills odometer and fuel type from the selected car.
+  const [pendingLaunch, setPendingLaunch] = useState<LaunchAction | null>(null);
+
+  useEffect(() => {
+    const action = consumeLaunchAction();
+    if (action) setPendingLaunch((prev) => prev ?? action);
+  }, []);
+
+  useEffect(() => {
+    if (!pendingLaunch) return;
+    // With the list loaded and no car to attach a fill-up to, the form could only
+    // fail — drop the request instead of opening it, so it cannot fire later either.
+    if (vehicles.initialLoadDone && !selectedVehicle) {
+      setPendingLaunch(null);
+      return;
+    }
+    if (pendingLaunch !== 'add_fuel' || !selectedVehicle) return;
+    setPendingLaunch(null);
+    setActiveTab('fuel');
+    fuel.openAddFuelModal();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingLaunch, vehicles.initialLoadDone, selectedVehicle, fuel.openAddFuelModal]);
 
   // The details fan-out is cleared when the list empties (last vehicle deleted),
   // exactly as loadVehicles used to do inline before the hooks split.
