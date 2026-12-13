@@ -153,6 +153,26 @@ describe('maintenance form builders', () => {
     expect(payload.nextDueOdometer).toBeUndefined();
   });
 
+  it('maintenanceSavePayload honors a typed parts total when there are no parts rows', () => {
+    const form = { ...emptyMaintenanceForm({ today: '2026-12-11', odometer: 222060 }), partsCost: 1450, laborCost: 350, totalCost: 1800 };
+    const payload = maintenanceSavePayload({
+      form, partsList: [], editingId: null, vehicleId: 'v1',
+    });
+    expect(payload.partsCost).toBe(1450);
+    expect(payload.laborCost).toBe(350);
+    expect(payload.totalCost).toBe(1800);
+  });
+
+  it('maintenanceSavePayload still lets itemised rows override a stale typed parts total', () => {
+    const form = { ...emptyMaintenanceForm({ today: '2026-12-11', odometer: 100 }), partsCost: 999, laborCost: 50 };
+    const payload = maintenanceSavePayload({
+      form, partsList: [{ id: 'p1', name: 'Filter', condition: 'new', cost: 40 }],
+      editingId: null, vehicleId: 'v1',
+    });
+    expect(payload.partsCost).toBe(40);
+    expect(payload.totalCost).toBe(90);
+  });
+
   it('maintenanceSavePayload honors the lump-sum when parts and labor are both zero', () => {
     const form = { ...emptyMaintenanceForm({ today: '2026-11-04', odometer: 100 }), totalCost: 555 };
     const payload = maintenanceSavePayload({

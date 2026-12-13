@@ -53,4 +53,22 @@ describe('overlay LIFO stack (§4 back button)', () => {
     offX(); // X's cleanup fires late
     expect(overlayDepth()).toBe(1); // Y survives
   });
+
+  it('a drawer opened over the FAB menu unwinds drawer-first, then the menu', () => {
+    // S4: Back must close the grouped drawer before anything underneath it.
+    const order: string[] = [];
+    let fabOpen = true;
+    let drawerOpen = true;
+    const offFab = pushOverlay(() => { order.push('fab'); fabOpen = false; });
+    pushOverlay(() => { order.push('drawer'); drawerOpen = false; });
+
+    closeTopOverlay();
+    expect(drawerOpen).toBe(false);
+    expect(fabOpen).toBe(true); // the menu survives the first press
+
+    closeTopOverlay();
+    expect(order).toEqual(['drawer', 'fab']);
+    expect(closeTopOverlay()).toBe(false); // nothing left: Back may exit
+    offFab();
+  });
 });

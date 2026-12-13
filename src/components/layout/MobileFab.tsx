@@ -26,7 +26,7 @@ export const MobileFab: React.FC<MobileFabProps> = ({
   if (!selectedVehicle) return null;
   return (
     <div
-      className="md:hidden fixed bottom-20 z-40 transition-all print:hidden"
+      className="md:hidden fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] z-40 transition-all print:hidden"
       style={{ [dir === 'rtl' ? 'left' : 'right']: '1.25rem' }}
     >
       {showFabMenu && (

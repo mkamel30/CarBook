@@ -9,6 +9,7 @@ import { Sidebar } from '@/components/layout/Sidebar';
 import { MobileTopBar } from '@/components/layout/MobileTopBar';
 import { DesktopHeader } from '@/components/layout/DesktopHeader';
 import { MobileBottomNav } from '@/components/layout/MobileBottomNav';
+import { MobileDrawer } from '@/components/layout/MobileDrawer';
 import { MobileFab } from '@/components/layout/MobileFab';
 
 // Tab Components.
@@ -75,6 +76,7 @@ export default function WorkbenchPage() {
   const { t, lang } = useTranslation();
   const [activeTab, setActiveTab] = useState<TabKey>('overview');
   const [showFabMenu, setShowFabMenu] = useState(false);
+  const [showDrawer, setShowDrawer] = useState(false);
 
   const auth = useAuth();
   const vehicles = useVehicles();
@@ -230,12 +232,6 @@ export default function WorkbenchPage() {
           vehicles={vehicles.vehicles}
           selectedVehicle={selectedVehicle}
           onSelectVehicle={vehicles.setSelectedVehicle}
-          activeTab={activeTab}
-          onSelectTab={setActiveTab}
-          currentUser={auth.currentUser}
-          onLoginGoogle={auth.handleLoginGoogle}
-          onLogout={auth.handleLogout}
-          urgentCount={urgentCount}
         />
 
         {/* Desktop Top Header */}
@@ -254,7 +250,7 @@ export default function WorkbenchPage() {
         <UpdateBanner />
 
         {/* Tab Body */}
-        <div className="p-4 md:p-6 pb-36 md:pb-6">
+        <div className="p-4 md:p-6 pb-[calc(9rem+env(safe-area-inset-bottom))] md:pb-6">
           {/* Urgent Maintenance Banner */}
           {showUrgentBanner && (
             <div className="mb-4 bg-rose-950/40 border border-rose-900/80 rounded-xl p-3 sm:p-3.5 flex items-center justify-between gap-3 text-xs text-rose-200 shadow-sm animate-in fade-in">
@@ -477,6 +473,19 @@ export default function WorkbenchPage() {
         <MobileBottomNav
           activeTab={activeTab}
           onSelectTab={setActiveTab}
+          onOpenDrawer={() => setShowDrawer(true)}
+        />
+
+        {/* Grouped long-tail sheet (Back closes it first via the overlay stack) */}
+        <MobileDrawer
+          open={showDrawer}
+          onClose={() => setShowDrawer(false)}
+          activeTab={activeTab}
+          onSelectTab={(tab) => setActiveTab(tab as TabKey)}
+          currentUser={auth.currentUser}
+          onLoginGoogle={auth.handleLoginGoogle}
+          onLogout={auth.handleLogout}
+          urgentCount={urgentCount}
         />
       </main>
 

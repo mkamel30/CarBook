@@ -3,6 +3,7 @@ import { Bell, Fuel, Globe, LogOut, Settings, User, Wrench } from 'lucide-react'
 import { useTranslation } from '@/i18n/context';
 import { Menu, MenuItem } from '@/components/ui/Menu';
 import { GoogleIcon } from '@/components/ui/GoogleIcon';
+import { fmtInt } from '@/services/numbers';
 
 export interface DesktopHeaderProps {
   selectedVehicle: any | null;
@@ -51,7 +52,7 @@ export const DesktopHeader: React.FC<DesktopHeaderProps> = ({
             >
               <span>{t('header_odometer')}</span>
               <span className="font-bold text-amber-400 font-mono">
-                {selectedVehicle.currentOdometer?.toLocaleString()} {t('unit_km')}
+                {fmtInt(selectedVehicle.currentOdometer)} {t('unit_km')}
               </span>
             </div>
           </div>

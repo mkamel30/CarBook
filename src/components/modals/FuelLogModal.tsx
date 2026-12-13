@@ -2,6 +2,8 @@ import React from 'react';
 import { Fuel, X } from 'lucide-react';
 import { useTranslation } from '@/i18n/context';
 import { Modal } from '@/components/ui/Modal';
+import { derivedFuelField, resolveFuelEdit, type FuelMoneyField } from '@/services/fuelEntryMath';
+import { decimalTextToNumber, normalizeDecimalText } from '@/services/decimalText';
 
 export interface FuelLogModalProps {
   isOpen: boolean;
@@ -39,8 +41,47 @@ export const FuelLogModal: React.FC<FuelLogModalProps> = ({
   onSaveFuel, saving, minOdometer,
 }) => {
   const { t } = useTranslation();
+  // The two numbers typed last own the entry; the third is derived and marked.
+  const [editOrder, setEditOrder] = React.useState<FuelMoneyField[]>(['price']);
+  const [derivedActive, setDerivedActive] = React.useState(false);
+  // Only the field being typed can hold incomplete text ("26."); the other two
+  // always display complete numbers, so one draft slot is enough.
+  const [draft, setDraft] = React.useState<{ field: FuelMoneyField; text: string } | null>(null);
+  React.useEffect(() => {
+    if (!isOpen) return;
+    setEditOrder(editingFuelId ? ['liters', 'total'] : ['price']);
+    setDerivedActive(false);
+    setDraft(null);
+  }, [isOpen, editingFuelId]);
 
   if (!isOpen) return null;
+
+  const applyEdit = (field: FuelMoneyField, raw: string) => {
+    const result = resolveFuelEdit(
+      editOrder,
+      { liters: fuelForm.liters, totalCost: fuelForm.totalCost, pricePerLiter: fuelForm.pricePerLiter },
+      field,
+      decimalTextToNumber(raw),
+    );
+    setEditOrder(result.order);
+    setDerivedActive(true);
+    setDraft({ field, text: raw });
+    setFuelForm({
+      ...fuelForm,
+      liters: result.values.liters,
+      totalCost: result.values.totalCost,
+      pricePerLiter: result.values.pricePerLiter,
+    });
+  };
+  const moneyValue = (field: FuelMoneyField, value: number) =>
+    draft?.field === field ? draft.text : value || '';
+  const derived = derivedActive ? derivedFuelField(editOrder) : null;
+  const derivedHint = (field: FuelMoneyField) =>
+    derived === field ? (
+      <span className="ms-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-bold text-amber-400">
+        {t('fuel_derived_hint')}
+      </span>
+    ) : null;
 
   return (
     <Modal
@@ -103,49 +144,33 @@ export const FuelLogModal: React.FC<FuelLogModalProps> = ({
           <div className="flex flex-col rounded-xl border border-amber-500/30 bg-amber-500/[0.045] p-3 focus-within:border-amber-500">
             <label htmlFor="fuel-liters" className="mb-1 block min-h-8 text-xs leading-4 text-slate-300">
               {t('modal_fuel_liters_label')}
+              {derivedHint('liters')}
             </label>
             <input
               id="fuel-liters"
               required
-              type="number"
+              type="text"
               inputMode="decimal"
-              step="any"
-              min="0"
               placeholder="40.5"
-              className="mt-auto w-full bg-transparent border-0 px-0 py-1 text-2xl font-bold font-mono tabular-nums text-slate-200 outline-none"
-              value={fuelForm.liters || ''}
-              onChange={(e) => {
-                const val = e.target.value;
-                const liters = val === '' ? 0 : Number(val);
-                const price = fuelForm.pricePerLiter;
-                const totalCost =
-                  price > 0 && liters > 0 ? Number((liters * price).toFixed(2)) : fuelForm.totalCost;
-                setFuelForm({ ...fuelForm, liters, totalCost });
-              }}
+              className={`mt-auto w-full bg-transparent border-0 px-0 py-1 text-2xl font-bold font-mono tabular-nums outline-none ${derived === 'liters' ? 'text-amber-300' : 'text-slate-200'}`}
+              value={moneyValue('liters', fuelForm.liters)}
+              onChange={(e) => applyEdit('liters', normalizeDecimalText(e.target.value))}
             />
           </div>
           <div className="flex flex-col rounded-xl border border-slate-700 bg-slate-900/70 p-3 focus-within:border-amber-500">
             <label htmlFor="fuel-total" className="mb-1 block min-h-8 text-xs leading-4 text-slate-300">
               {t('modal_fuel_total_label')}
+              {derivedHint('total')}
             </label>
             <input
               id="fuel-total"
               required
-              type="number"
+              type="text"
               inputMode="decimal"
-              step="any"
-              min="0"
               placeholder="600"
-              className="mt-auto w-full bg-transparent border-0 px-0 py-1 text-2xl font-bold font-mono tabular-nums text-slate-200 outline-none"
-              value={fuelForm.totalCost || ''}
-              onChange={(e) => {
-                const val = e.target.value;
-                const totalCost = val === '' ? 0 : Number(val);
-                const price = fuelForm.pricePerLiter;
-                const liters =
-                  price > 0 && totalCost > 0 ? Number((totalCost / price).toFixed(3)) : fuelForm.liters;
-                setFuelForm({ ...fuelForm, totalCost, liters });
-              }}
+              className={`mt-auto w-full bg-transparent border-0 px-0 py-1 text-2xl font-bold font-mono tabular-nums outline-none ${derived === 'total' ? 'text-amber-300' : 'text-slate-200'}`}
+              value={moneyValue('total', fuelForm.totalCost)}
+              onChange={(e) => applyEdit('total', normalizeDecimalText(e.target.value))}
             />
           </div>
         </div>
@@ -153,26 +178,17 @@ export const FuelLogModal: React.FC<FuelLogModalProps> = ({
         <div className="flex min-h-12 items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/70 px-3 focus-within:border-amber-500">
           <label htmlFor="fuel-price" className="text-xs text-slate-300">
             {t('modal_fuel_price_label')}
+            {derivedHint('price')}
           </label>
           <input
             id="fuel-price"
             required
-            type="number"
+            type="text"
             inputMode="decimal"
-            step="any"
-            min="0"
             placeholder="15.00"
-            className="w-28 bg-transparent border-0 px-0 py-0 text-right text-lg font-bold font-mono tabular-nums text-slate-200 outline-none"
-            value={fuelForm.pricePerLiter || ''}
-            onChange={(e) => {
-              const val = e.target.value;
-              const price = val === '' ? 0 : Number(val);
-              let newTotal = fuelForm.totalCost;
-              if (price > 0 && fuelForm.liters > 0) {
-                newTotal = Number((fuelForm.liters * price).toFixed(2));
-              }
-              setFuelForm({ ...fuelForm, pricePerLiter: price, totalCost: newTotal });
-            }}
+            className={`w-28 bg-transparent border-0 px-0 py-0 text-right text-lg font-bold font-mono tabular-nums outline-none ${derived === 'price' ? 'text-amber-300' : 'text-slate-200'}`}
+            value={moneyValue('price', fuelForm.pricePerLiter)}
+            onChange={(e) => applyEdit('price', normalizeDecimalText(e.target.value))}
           />
         </div>
 
@@ -201,15 +217,8 @@ export const FuelLogModal: React.FC<FuelLogModalProps> = ({
                   setSelectedFuelType(typeId);
                   const matched = settings.fuelTypes?.find((ft: any) => ft.id === typeId);
                   if (matched) {
-                    const price = matched.price;
-                    const totalCost =
-                      fuelForm.liters > 0 ? Number((fuelForm.liters * price).toFixed(2)) : fuelForm.totalCost;
-                    setFuelForm({
-                      ...fuelForm,
-                      pricePerLiter: price,
-                      totalCost,
-                      notes: matched.name,
-                    });
+                    applyEdit('price', String(matched.price));
+                    setFuelForm((prev: any) => ({ ...prev, notes: matched.name }));
                   }
                 }}
               >

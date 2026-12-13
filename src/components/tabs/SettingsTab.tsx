@@ -6,6 +6,7 @@ import { decimalTextToNumber, normalizeDecimalText } from '@/services/decimalTex
 import { useTranslation } from '@/i18n/context';
 import { formatDate, localizedField } from '@/i18n/util';
 import { askConfirm } from '@/components/ui/ConfirmDialog';
+import { Modal } from '@/components/ui/Modal';
 import { useTheme } from '@/theme/context';
 import { GoogleIcon } from '@/components/ui/GoogleIcon';
 import { pushToast } from '@/components/ui/Toast';
@@ -49,6 +50,17 @@ const BACKUP_TABLES: Array<[string, string]> = [
   ['fuel_logs', 'set_backup_tbl_fuel_logs'],
 ];
 
+// S5: the eight cards live in five sections, and the same table drives both the
+// sticky index chips and the section headings, so a new group cannot drift out
+// of the index.
+const SETTINGS_GROUPS = [
+  { id: 'sg-account', labelKey: 'setg_account_data', icon: UserCheck },
+  { id: 'sg-fuel', labelKey: 'setg_fuel', icon: Fuel },
+  { id: 'sg-alerts', labelKey: 'setg_alerts', icon: Bell },
+  { id: 'sg-appearance', labelKey: 'setg_appearance', icon: Palette },
+  { id: 'sg-ai', labelKey: 'setg_ai_version', icon: Settings },
+];
+
 export const SettingsTab: React.FC<SettingsTabProps> = ({
   settings,
   setSettings,
@@ -79,6 +91,8 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   const [selectedCountryCode, setSelectedCountryCode] = useState('EG');
   // Hand-edited prices must never be replaced by a preset fetch without asking.
   const [fuelEdited, setFuelEdited] = useState(false);
+  const [fuelSheet, setFuelSheet] = useState(false);
+  const [themeSheet, setThemeSheet] = useState(false);
   // Exactly what the user has typed in each price box, keyed by the row id. A
   // price must stay a number in the stored settings, but the field has to keep
   // an in-progress "26." (and the Arabic "٫" a number input drops) on screen —
@@ -326,8 +340,49 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
     }
   };
 
+  const jumpTo = (id: string) =>
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+  const groupHead = (g: (typeof SETTINGS_GROUPS)[number]) => {
+    const Icon = g.icon;
+    return (
+      <div id={g.id} className="scroll-mt-[7.5rem] flex items-center gap-2 pt-1">
+        <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg border border-amber-500/25 bg-amber-500/15 text-amber-400">
+          <Icon className="w-4 h-4" />
+        </span>
+        <h2 className="text-sm font-bold text-slate-100 whitespace-nowrap">{t(g.labelKey)}</h2>
+        <span className="h-px flex-1 bg-slate-800" />
+      </div>
+    );
+  };
+
   return (
     <div className="max-w-2xl mx-auto space-y-6">
+      {/* S5 sticky section index. Chips scroll the page; the row scrolls sideways
+          instead of wrapping into a second bar at 360 px. */}
+      <nav
+        aria-label={t('set_index_aria')}
+        className="sticky top-[calc(env(safe-area-inset-top)+4.25rem)] z-20 -mx-1 overflow-x-auto bg-slate-950/95 backdrop-blur-md py-2 print:hidden"
+      >
+        <div className="flex w-max gap-1.5 px-1">
+          {SETTINGS_GROUPS.map((g) => {
+            const Icon = g.icon;
+            return (
+              <button
+                key={g.id}
+                type="button"
+                onClick={() => jumpTo(g.id)}
+                className="shrink-0 inline-flex items-center gap-1.5 rounded-full border border-slate-800 bg-slate-900/70 px-2.5 py-1.5 text-[11px] font-bold text-slate-300 active:scale-95 transition"
+              >
+                <Icon className="w-3.5 h-3.5 text-amber-400" />
+                {t(g.labelKey)}
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      {groupHead(SETTINGS_GROUPS[0])}
       {/* Google Account & Cloud Sync Card */}
       <div className="bg-slate-950 border border-slate-800 p-6 rounded-lg space-y-4">
         <div className="flex items-center justify-between border-b border-slate-800 pb-3">
@@ -455,7 +510,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             {backupPreview && (
               <div className="space-y-3 bg-slate-900/70 border border-slate-800 p-3 rounded-lg">
                 <div className="text-xs text-slate-400 font-mono">
-                  {backupPreview.exportedAt ? backupPreview.exportedAt.slice(0, 10) : '—'} ·{' '}
+                  {backupPreview.exportedAt ? formatDate(backupPreview.exportedAt, lang) : '—'} ·{' '}
                   {BACKUP_TABLES.map(([key, labelKey]) => `${t(labelKey)}: ${backupPreview.counts[key] ?? 0}`).join(' · ')}
                 </div>
 
@@ -520,85 +575,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         )}
       </div>
 
-      {/* Language Selection Card */}
-      <div className="bg-slate-950 border border-slate-800 p-6 rounded-lg space-y-4">
-        <div className="flex items-center gap-2 border-b border-slate-800 pb-3">
-          <Globe className="w-5 h-5 text-amber-500" />
-          <h2 className="text-sm font-bold text-slate-100">
-            {t('set_lang_title')}
-          </h2>
-        </div>
-        <p className="text-xs text-slate-400 leading-relaxed">
-          {t('set_lang_desc')}
-        </p>
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-          {languages.map((l) => (
-            <button
-              key={l.code}
-              type="button"
-              onClick={() => setLang(l.code)}
-              className={`p-3 rounded-lg border text-xs font-bold flex items-center justify-between transition ${
-                lang === l.code
-                  ? 'bg-amber-500/10 border-amber-500 text-amber-400'
-                  : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-700'
-              }`}
-            >
-              <span>{l.name}</span>
-              {lang === l.code && <Check className="w-4 h-4 text-amber-400" />}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Theme Selection Card */}
-      <div className="bg-slate-950 border border-slate-800 p-6 rounded-lg space-y-4">
-        <div className="flex items-center gap-2 border-b border-slate-800 pb-3">
-          <Palette className="w-5 h-5 text-amber-500" />
-          <h2 className="text-sm font-bold text-slate-100">
-            {t('set_theme_title')}
-          </h2>
-        </div>
-        <p className="text-xs text-slate-400 leading-relaxed">
-          {t('set_theme_desc')}
-        </p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {themes.map((th) => {
-            const active = theme === th.code;
-            return (
-              <button
-                key={th.code}
-                type="button"
-                onClick={() => setTheme(th.code)}
-                aria-pressed={active}
-                className={`p-3 rounded-lg border text-right transition flex items-center gap-3 ${
-                  active
-                    ? 'bg-amber-500/10 border-amber-500'
-                    : 'bg-slate-900 border-slate-800 hover:border-slate-700'
-                }`}
-              >
-                <span
-                  className="flex shrink-0 overflow-hidden rounded-md border border-slate-700"
-                  aria-hidden="true"
-                >
-                  {th.preview.map((c) => (
-                    <span key={c} className="h-8 w-3" style={{ backgroundColor: c }} />
-                  ))}
-                </span>
-                <span className="flex-1 min-w-0">
-                  <span className="flex items-center justify-between gap-2">
-                    <span className={`text-xs font-bold truncate ${active ? 'text-amber-400' : 'text-slate-200'}`}>
-                      {th.name}
-                    </span>
-                    {active && <Check className="w-4 h-4 text-amber-400 shrink-0" />}
-                  </span>
-                  <span className="block text-xs text-slate-400 leading-snug mt-0.5">{th.description}</span>
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
+      {groupHead(SETTINGS_GROUPS[1])}
       {/* Fuel Types & Pricing Settings */}
       <div className="bg-slate-950 border border-slate-800 p-6 rounded-lg space-y-4">
         <div className="flex items-center gap-2 border-b border-slate-800 pb-3">
@@ -663,95 +640,31 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           )}
         </div>
 
-        <div className="space-y-3">
-          {settings.fuelTypes?.map((ft: any, idx: number) => {
-            const rowKey = String(ft.id ?? idx);
-            return (
-            <div
-              key={rowKey}
-              className="flex items-center gap-2 sm:gap-3 bg-slate-900/60 p-2 sm:p-2.5 rounded-lg border border-slate-800"
-            >
-              <input
-                type="text"
-                placeholder={t('set_fuel_name_placeholder')}
-                className="flex-1 min-w-0 bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-xs text-slate-200 outline-none focus:border-amber-500"
-                value={ft.name}
-                onChange={(e) => {
-                  const updated = [...settings.fuelTypes];
-                  updated[idx].name = e.target.value;
-                  setFuelEdited(true);
-                  setSettings({ ...settings, fuelTypes: updated });
-                }}
-              />
-              <div className="flex items-center gap-1.5 shrink-0">
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  placeholder={t('ph_price')}
-                  className="w-16 sm:w-20 bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-xs text-slate-200 font-mono outline-none focus:border-amber-500 text-center"
-                  value={priceText[rowKey] ?? (ft.price === undefined || ft.price === null ? '' : String(ft.price))}
-                  onChange={(e) => {
-                    const raw = normalizeDecimalText(e.target.value);
-                    setPriceText((drafts) => ({ ...drafts, [rowKey]: raw }));
-                    const updated = [...settings.fuelTypes];
-                    updated[idx] = { ...updated[idx], price: decimalTextToNumber(raw) };
-                    setFuelEdited(true);
-                    setSettings({ ...settings, fuelTypes: updated });
-                  }}
-                />
-                <span className="text-xs text-slate-400 shrink-0 whitespace-nowrap">
-                  {t('unit_currency')}/{t('unit_liter')}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  const updated = settings.fuelTypes.filter((_: any, i: number) => i !== idx);
-                  setFuelEdited(true);
-                  setSettings({ ...settings, fuelTypes: updated });
-                }}
-                className="text-rose-400 hover:text-rose-300 p-1.5 hover:bg-slate-800 rounded shrink-0 transition"
-                title={t('btn_delete')}
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
-            </div>
-            );
-          })}
-
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span className="text-xs text-slate-300">
+            {t('set_fuel_types_count', { n: settings.fuelTypes?.length || 0 })}
+          </span>
           <button
             type="button"
-            onClick={() => {
-              const newId = `fuel_${Date.now()}`;
-              setFuelEdited(true);
-              setSettings({
-                ...settings,
-                fuelTypes: [
-                  ...settings.fuelTypes,
-                  {
-                    id: newId,
-                    name: t('set_new_fuel_name'),
-                    price: 15.0,
-                  },
-                ],
-              });
-            }}
-            className="text-xs text-amber-500 hover:text-amber-400 font-medium flex items-center gap-1 py-1"
+            onClick={() => setFuelSheet(true)}
+            className="inline-flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700 px-3 py-2 rounded-lg text-xs font-semibold transition active:scale-95"
           >
-            <PlusCircle className="w-3.5 h-3.5" /> {t('set_fuel_add_btn')}
+            <Fuel className="w-3.5 h-3.5 text-amber-400" />
+            {t('set_fuel_edit_btn')}
           </button>
         </div>
       </div>
 
+      {groupHead(SETTINGS_GROUPS[2])}
       {/* Device Notifications Card */}
       <div className="bg-slate-950 border border-slate-800 p-6 rounded-lg space-y-4">
-        <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-          <div className="flex items-center gap-2">
-            <Bell className="w-5 h-5 text-amber-500" />
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+          <div className="flex min-w-0 items-center gap-2">
+            <Bell className="w-5 h-5 text-amber-500 shrink-0" />
             <h2 className="text-sm font-bold text-slate-100">{t('notif_title')}</h2>
           </div>
           <span
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border ${
+            className={`inline-flex shrink-0 items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border ${
               notifStatus.permission === 'granted'
                 ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
                 : 'bg-amber-500/15 text-amber-400 border-amber-500/30'
@@ -800,15 +713,86 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         </div>
       </div>
 
+      {groupHead(SETTINGS_GROUPS[3])}
+      {/* Language Selection Card */}
+      <div className="bg-slate-950 border border-slate-800 p-6 rounded-lg space-y-4">
+        <div className="flex items-center gap-2 border-b border-slate-800 pb-3">
+          <Globe className="w-5 h-5 text-amber-500" />
+          <h2 className="text-sm font-bold text-slate-100">
+            {t('set_lang_title')}
+          </h2>
+        </div>
+        <p className="text-xs text-slate-400 leading-relaxed">
+          {t('set_lang_desc')}
+        </p>
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          {languages.map((l) => (
+            <button
+              key={l.code}
+              type="button"
+              onClick={() => setLang(l.code)}
+              className={`p-3 rounded-lg border text-xs font-bold flex items-center justify-between transition ${
+                lang === l.code
+                  ? 'bg-amber-500/10 border-amber-500 text-amber-400'
+                  : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-700'
+              }`}
+            >
+              <span>{l.name}</span>
+              {lang === l.code && <Check className="w-4 h-4 text-amber-400" />}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Theme Selection Card — the four-option grid is a sheet, so the card only
+          states the current choice instead of spending 400px of the page. */}
+      <div className="bg-slate-950 border border-slate-800 p-6 rounded-lg space-y-4">
+        <div className="flex items-center gap-2 border-b border-slate-800 pb-3">
+          <Palette className="w-5 h-5 text-amber-500" />
+          <h2 className="text-sm font-bold text-slate-100">
+            {t('set_theme_title')}
+          </h2>
+        </div>
+        {(() => {
+          const current = themes.find((th) => th.code === theme) || themes[0];
+          return (
+            <div className="flex items-center gap-3">
+              <span className="flex shrink-0 overflow-hidden rounded-md border border-slate-700" aria-hidden="true">
+                {current.preview.map((c) => (
+                  <span key={c} className="h-10 w-3" style={{ backgroundColor: c }} />
+                ))}
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="text-xs text-slate-500">{t('set_theme_current_label')}</div>
+                <div className="text-sm font-bold text-amber-400 truncate">{current.name}</div>
+                <div className="text-xs text-slate-400 leading-snug">
+                  {t(`theme_${current.code}_desc`)}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setThemeSheet(true)}
+                className="shrink-0 bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700 px-3 py-2 rounded-lg text-xs font-semibold transition active:scale-95"
+              >
+                {t('set_theme_change_btn')}
+              </button>
+            </div>
+          );
+        })()}
+      </div>
+
+      {groupHead(SETTINGS_GROUPS[4])}
       {/* AI Provider Settings */}
       <div className="bg-slate-950 border border-slate-800 p-6 rounded-lg space-y-4">
-        <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-          <div className="flex items-center gap-2">
-            <Settings className="w-5 h-5 text-amber-500" />
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+          <div className="flex min-w-0 items-center gap-2">
+            <Settings className="w-5 h-5 text-amber-500 shrink-0" />
             <h2 className="text-sm font-bold text-slate-100">{t('set_ai_title')}</h2>
           </div>
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+          {/* Static, never animated: the pulsing chip used to fight the title for
+              the same row at 360 px. */}
+          <span className="inline-flex shrink-0 items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+            <span className="w-2 h-2 rounded-full bg-emerald-400" />
             {t('set_ai_badge')}
           </span>
         </div>
@@ -939,6 +923,135 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           )}
         </div>
       </div>
+
+      {/* S5: the long-tail editors are sheets, so every group stays within two
+          viewports. Both register on the overlay stack through Modal. */}
+      <Modal isOpen={fuelSheet} onClose={() => setFuelSheet(false)} ariaLabel={t('set_fuel_edit_btn')}>
+        <div className="space-y-4">
+          <h3 className="text-sm font-bold text-slate-100">{t('set_fuel_pricing_title')}</h3>
+          <div className="space-y-3">
+            {settings.fuelTypes?.map((ft: any, idx: number) => {
+              const rowKey = String(ft.id ?? idx);
+              return (
+              <div
+                key={rowKey}
+                className="flex items-center gap-2 sm:gap-3 bg-slate-900/60 p-2 sm:p-2.5 rounded-lg border border-slate-800"
+              >
+                <input
+                  type="text"
+                  placeholder={t('set_fuel_name_placeholder')}
+                  className="flex-1 min-w-0 bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-xs text-slate-200 outline-none focus:border-amber-500"
+                  value={ft.name}
+                  onChange={(e) => {
+                    const updated = [...settings.fuelTypes];
+                    updated[idx].name = e.target.value;
+                    setFuelEdited(true);
+                    setSettings({ ...settings, fuelTypes: updated });
+                  }}
+                />
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    placeholder={t('ph_price')}
+                    className="w-16 sm:w-20 bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-xs text-slate-200 font-mono outline-none focus:border-amber-500 text-center"
+                    value={priceText[rowKey] ?? (ft.price === undefined || ft.price === null ? '' : String(ft.price))}
+                    onChange={(e) => {
+                      const raw = normalizeDecimalText(e.target.value);
+                      setPriceText((drafts) => ({ ...drafts, [rowKey]: raw }));
+                      const updated = [...settings.fuelTypes];
+                      updated[idx] = { ...updated[idx], price: decimalTextToNumber(raw) };
+                      setFuelEdited(true);
+                      setSettings({ ...settings, fuelTypes: updated });
+                    }}
+                  />
+                  <span className="text-xs text-slate-400 shrink-0 whitespace-nowrap">
+                    {t('unit_currency')}/{t('unit_liter')}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const updated = settings.fuelTypes.filter((_: any, i: number) => i !== idx);
+                    setFuelEdited(true);
+                    setSettings({ ...settings, fuelTypes: updated });
+                  }}
+                  className="text-rose-400 hover:text-rose-300 p-1.5 hover:bg-slate-800 rounded shrink-0 transition"
+                  title={t('btn_delete')}
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+              );
+            })}
+
+            <button
+              type="button"
+              onClick={() => {
+                const newId = `fuel_${Date.now()}`;
+                setFuelEdited(true);
+                setSettings({
+                  ...settings,
+                  fuelTypes: [
+                    ...settings.fuelTypes,
+                    {
+                      id: newId,
+                      name: t('set_new_fuel_name'),
+                      price: 15.0,
+                    },
+                  ],
+                });
+              }}
+              className="text-xs text-amber-500 hover:text-amber-400 font-medium flex items-center gap-1 py-1"
+            >
+              <PlusCircle className="w-3.5 h-3.5" /> {t('set_fuel_add_btn')}
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal isOpen={themeSheet} onClose={() => setThemeSheet(false)} ariaLabel={t('set_theme_title')}>
+        <div className="space-y-4">
+          <h3 className="text-sm font-bold text-slate-100">{t('set_theme_title')}</h3>
+          <p className="text-xs text-slate-400 leading-relaxed">{t('set_theme_desc')}</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {themes.map((th) => {
+              const active = theme === th.code;
+              return (
+                <button
+                  key={th.code}
+                  type="button"
+                  onClick={() => {
+                    setTheme(th.code);
+                    setThemeSheet(false);
+                  }}
+                  aria-pressed={active}
+                  className={`p-3 rounded-lg border transition flex items-center gap-3 ${
+                    active ? 'bg-amber-500/10 border-amber-500' : 'bg-slate-900 border-slate-800 hover:border-slate-700'
+                  }`}
+                >
+                  <span className="flex shrink-0 overflow-hidden rounded-md border border-slate-700" aria-hidden="true">
+                    {th.preview.map((c) => (
+                      <span key={c} className="h-8 w-3" style={{ backgroundColor: c }} />
+                    ))}
+                  </span>
+                  <span className="flex-1 min-w-0 text-start">
+                    <span className="flex items-center justify-between gap-2">
+                      <span className={`text-xs font-bold truncate ${active ? 'text-amber-400' : 'text-slate-200'}`}>
+                        {th.name}
+                      </span>
+                      {active && <Check className="w-4 h-4 text-amber-400 shrink-0" />}
+                    </span>
+                    <span className="block text-xs text-slate-400 leading-snug mt-0.5">
+                      {t(`theme_${th.code}_desc`)}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 };

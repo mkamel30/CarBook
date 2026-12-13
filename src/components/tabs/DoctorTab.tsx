@@ -2,6 +2,7 @@ import React from 'react';
 import { HelpCircle, Wrench, Send, Loader2, ShieldCheck, Square, Database } from 'lucide-react';
 import { useTranslation } from '@/i18n/context';
 import type { DoctorConversation } from '@/hooks/useDoctor';
+import { fmtInt } from '@/services/numbers';
 
 export interface DoctorTabProps {
   selectedVehicle: any;
@@ -38,7 +39,7 @@ export const DoctorTab: React.FC<DoctorTabProps> = ({
         <div className="text-xs bg-slate-950 border border-slate-800 px-3 py-1.5 rounded text-slate-300 font-mono">
           {selectedVehicle.make} {selectedVehicle.model} ({selectedVehicle.year}) • {t('header_odometer')}{' '}
           <span className="text-amber-400 font-bold">
-            {selectedVehicle.currentOdometer.toLocaleString()} {t('unit_km')}
+            {fmtInt(selectedVehicle.currentOdometer)} {t('unit_km')}
           </span>
         </div>
       </div>

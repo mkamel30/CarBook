@@ -232,9 +232,12 @@ export function maintenanceSavePayload(input: {
   editingId: string | null;
   vehicleId: string;
 }): Record<string, unknown> {
-  const totalPartsCost = input.partsList.reduce((sum, p) => sum + (Number(p.cost) || 0), 0);
+  const rowPartsCost = input.partsList.reduce((sum, p) => sum + (Number(p.cost) || 0), 0);
+  // With no itemised rows the typed parts total IS the invoice; discarding it
+  // silently shrank the saved grand total (1450+350 saved as 350).
+  const partsCost = input.partsList.length > 0 ? rowPartsCost : Number(input.form.partsCost) || 0;
   const labor = Number(input.form.laborCost) || 0;
-  const { total: finalTotal } = deriveMaintenanceTotal(totalPartsCost, labor, input.form.totalCost);
+  const { total: finalTotal } = deriveMaintenanceTotal(partsCost, labor, input.form.totalCost);
 
   return {
     ...(input.editingId ? { id: input.editingId } : {}),
@@ -242,7 +245,7 @@ export function maintenanceSavePayload(input: {
     vehicleId: input.vehicleId,
     odometer: Number(input.form.odometer),
     partsList: input.partsList.length > 0 ? input.partsList : null,
-    partsCost: totalPartsCost,
+    partsCost,
     laborCost: labor,
     totalCost: finalTotal,
     nextDueOdometer: input.form.nextDueOdometer ? Number(input.form.nextDueOdometer) : undefined,

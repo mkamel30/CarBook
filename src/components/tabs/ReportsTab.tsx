@@ -8,7 +8,9 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useTranslation } from '@/i18n/context';
-import { formatDate, localeFor, localizedField } from '@/i18n/util';
+import { formatDate, localizedField } from '@/i18n/util';
+import { fmtInt, fmtMoney } from '@/services/numbers';
+import { formatLongDate } from '@/services/dates';
 import { exportVehicleDossierToExcel } from '@/services/exportExcel';
 import { useFileSaver } from '@/hooks/useFileSaver';
 
@@ -108,11 +110,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
             <h1 className="text-lg font-bold text-slate-100 print:text-slate-950">{t('rep_heading')}</h1>
             <p className="text-xs text-slate-400 print:text-slate-600">
               {t('rep_date')}{' '}
-              {new Date().toLocaleDateString(localeFor(lang), {
-                year: 'numeric',
-                month: 'long',
-                day: 'numeric',
-              })}
+              {formatLongDate(new Date(), lang)}
             </p>
           </div>
           <div className={`space-y-1 ${dir === 'rtl' ? 'text-left' : 'text-right'}`}>
@@ -131,7 +129,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
           <div className="print-card-accent bg-slate-900 p-3 rounded border border-slate-800">
             <div className="text-xs text-slate-400 print:text-slate-600">{t('rep_summary_odometer')}</div>
             <div className="text-base font-bold text-amber-400 print:text-amber-900 font-mono mt-0.5">
-              {selectedVehicle.currentOdometer.toLocaleString()} {t('unit_km')}
+              {fmtInt(selectedVehicle.currentOdometer)} {t('unit_km')}
             </div>
           </div>
           <div className="print-card-subtle bg-slate-900 p-3 rounded border border-slate-800">
@@ -151,7 +149,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
               {t('rep_total_costs')}
             </div>
             <div className="text-base font-bold text-slate-200 print:text-slate-900 font-mono mt-0.5">
-              {maintenanceLogs.reduce((acc, m) => acc + (Number(m.totalCost) || 0), 0).toLocaleString()}{' '}
+              {fmtMoney(maintenanceLogs.reduce((acc, m) => acc + (Number(m.totalCost) || 0), 0))}{' '}
               {t('unit_currency')}
             </div>
           </div>
@@ -302,7 +300,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
                       <tr key={idx}>
                         <td className="p-2 font-mono whitespace-nowrap">{formatDate(m.serviceDate, lang)}</td>
                         <td className="p-2 font-mono whitespace-nowrap">
-                          {m.odometer?.toLocaleString()} {t('unit_km')}
+                          {fmtInt(m.odometer)} {t('unit_km')}
                         </td>
                         <td className="p-2">
                           <div className="font-semibold text-slate-200 print:text-slate-950">{m.title}</div>
@@ -315,7 +313,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
                                 >
                                   {p.name} (
                                   {p.condition === 'used_import' ? t('rep_part_used') : t('rep_part_new')}
-                                  : {p.cost} {t('unit_currency')})
+                                  : {fmtMoney(p.cost)} {t('unit_currency')})
                                 </span>
                               ))}
                             </div>
@@ -323,7 +321,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
                         </td>
                         <td className="p-2">{m.workshop || '—'}</td>
                         <td className="p-2 font-mono font-bold whitespace-nowrap">
-                          {m.totalCost} {t('unit_currency')}
+                          {fmtMoney(m.totalCost)} {t('unit_currency')}
                         </td>
                         <td className="p-2 text-slate-400 print:text-slate-600">{m.notes || '—'}</td>
                       </tr>

@@ -19,18 +19,27 @@ const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 const MENU_SRC = read('src/components/ui/Menu.tsx');
 const MOBILE_SRC = read('src/components/layout/MobileTopBar.tsx');
+const DRAWER_SRC = read('src/components/layout/MobileDrawer.tsx');
+const NAV_SRC = read('src/components/layout/MobileBottomNav.tsx');
+const TIMELINE_SRC = read('src/components/ui/Timeline.tsx');
 const DESKTOP_SRC = read('src/components/layout/DesktopHeader.tsx');
 const SIDEBAR_SRC = read('src/components/layout/Sidebar.tsx');
 
+// S4: the long-tail chrome lives in the grouped drawer, and the row/timeline
+// grammar carries its own labels, so all of them join the translation sweep.
 const CHROME = [
   ['Menu.tsx', MENU_SRC],
   ['MobileTopBar.tsx', MOBILE_SRC],
+  ['MobileDrawer.tsx', DRAWER_SRC],
+  ['MobileBottomNav.tsx', NAV_SRC],
+  ['Timeline.tsx', TIMELINE_SRC],
   ['DesktopHeader.tsx', DESKTOP_SRC],
   ['Sidebar.tsx', SIDEBAR_SRC],
 ] as const;
 
+// Surfaces that must offer language and account through the shared Menu.
 const LAYOUT = [
-  ['MobileTopBar.tsx', MOBILE_SRC],
+  ['MobileDrawer.tsx', DRAWER_SRC],
   ['DesktopHeader.tsx', DESKTOP_SRC],
   ['Sidebar.tsx', SIDEBAR_SRC],
 ] as const;
@@ -122,10 +131,12 @@ describe('language switcher is a menu over the real language list', () => {
     expect(src).not.toMatch(/'@\/i18n\/util'/);
   });
 
-  it('keeps the Globe icon on the trigger in mobile and desktop chrome', () => {
-    for (const src of [MOBILE_SRC, DESKTOP_SRC, SIDEBAR_SRC]) {
+  it('keeps the Globe icon on the trigger in every chrome that switches language', () => {
+    for (const src of [DRAWER_SRC, DESKTOP_SRC, SIDEBAR_SRC]) {
       expect(src).toMatch(/<Globe className=/);
     }
+    // S4: the top bar is vehicle identity only.
+    expect(MOBILE_SRC).not.toMatch(/Globe/);
   });
 
   it('keeps the cycle helper alive for its remaining callers', () => {
@@ -146,23 +157,50 @@ describe('language switcher is a menu over the real language list', () => {
 });
 
 describe('header element order is conventional (utilities first, account last)', () => {
-  it('mobile: vehicle identity/switcher left; bell, language, settings, account right', () => {
-    const vehicle = order(MOBILE_SRC, "t('vehicle_actions_aria')", 'MobileTopBar');
-    const bell = order(MOBILE_SRC, "t('nav_alerts')", 'MobileTopBar');
-    const lang = order(MOBILE_SRC, "t('lang_menu_title')", 'MobileTopBar');
-    const settings = order(MOBILE_SRC, "t('nav_settings')", 'MobileTopBar');
-    const account = order(MOBILE_SRC, "t('aria_open_menu')", 'MobileTopBar');
-    expect(vehicle).toBeLessThan(bell);
-    expect(bell).toBeLessThan(lang);
-    expect(lang).toBeLessThan(settings);
-    expect(settings).toBeLessThan(account);
+  it('mobile top bar: vehicle identity only — no language, bell, settings or account left behind', () => {
+    const identity = order(MOBILE_SRC, "t('vehicle_actions_aria')", 'MobileTopBar');
+    expect(identity).toBeLessThan(MOBILE_SRC.length);
+    for (const marker of [
+      "t('lang_menu_title')",
+      "t('nav_alerts')",
+      "t('nav_settings')",
+      "t('aria_open_menu')",
+      "t('set_sign_out')",
+      'urgentCount',
+    ]) {
+      expect(MOBILE_SRC, `MobileTopBar must not keep ${marker}`).not.toContain(marker);
+    }
+  });
+
+  it('mobile drawer: navigation group, then preferences, then account last', () => {
+    const navGroup = order(DRAWER_SRC, "t('drawer_group_navigation')", 'MobileDrawer');
+    const report = order(DRAWER_SRC, "t('nav_report')", 'MobileDrawer');
+    const alerts = order(DRAWER_SRC, "t('nav_alerts')", 'MobileDrawer');
+    const prefGroup = order(DRAWER_SRC, "t('drawer_group_preferences')", 'MobileDrawer');
+    const settings = order(DRAWER_SRC, "t('nav_settings')", 'MobileDrawer');
+    const lang = order(DRAWER_SRC, "t('lang_menu_title')", 'MobileDrawer');
+    const accountGroup = order(DRAWER_SRC, "t('drawer_group_account')", 'MobileDrawer');
+    const account = order(DRAWER_SRC, "t('aria_open_menu')", 'MobileDrawer');
+    expect(navGroup).toBeLessThan(report);
+    expect(report).toBeLessThan(alerts);
+    expect(alerts).toBeLessThan(prefGroup);
+    expect(prefGroup).toBeLessThan(settings);
+    expect(settings).toBeLessThan(lang);
+    expect(lang).toBeLessThan(accountGroup);
+    expect(accountGroup).toBeLessThan(account);
+    // Sheets sit at the bottom of the screen, so every panel opens upward.
+    expect(DRAWER_SRC.match(/drop="up"/g)?.length).toBeGreaterThanOrEqual(2);
   });
 
   it('mobile: no bare vehicle <select> in the action row, switching still wired', () => {
     expect(MOBILE_SRC).not.toMatch(/<select\b/);
     expect(MOBILE_SRC).toMatch(/onClick=\{\(\) => onSelectVehicle\(v\)\}/);
     expect(MOBILE_SRC).toMatch(/vehicles\.length > 1/);
-    expect(MOBILE_SRC).toMatch(/urgentCount > 0/);
+  });
+
+  it('mobile: the urgent badge travels with the alerts row into the drawer', () => {
+    expect(DRAWER_SRC).toMatch(/row\('alerts', <Bell className="w-4 h-4" \/>, t\('nav_alerts'\), urgentCount\)/);
+    expect(DRAWER_SRC).toMatch(/urgentCount = 0/);
   });
 
   it('desktop: bell, language, settings, quick adds, then account last', () => {
@@ -215,8 +253,8 @@ describe('account control is one avatar menu everywhere', () => {
     expect(src).toMatch(/t\('set_sign_out'\)/);
   });
 
-  it('mobile and desktop fall back to Google sign-in inside the same menu', () => {
-    for (const src of [MOBILE_SRC, DESKTOP_SRC]) {
+  it('mobile drawer and desktop fall back to Google sign-in inside the same menu', () => {
+    for (const src of [DRAWER_SRC, DESKTOP_SRC]) {
       expect(src).toMatch(/onClick=\{\(\) => onLoginGoogle\?\.\(\)\}/);
       expect(src).toMatch(/t\('btn_login_google'\)/);
     }
@@ -225,12 +263,13 @@ describe('account control is one avatar menu everywhere', () => {
   });
 
   it('avatar (picture or initials) is the trigger, never a separate logout button', () => {
-    for (const src of [MOBILE_SRC, DESKTOP_SRC, SIDEBAR_SRC]) {
+    for (const src of [DRAWER_SRC, DESKTOP_SRC, SIDEBAR_SRC]) {
       expect(src).toMatch(/currentUser\.picture/);
       expect(src).toMatch(/currentUser\.name\.charAt\(0\)\.toUpperCase\(\)/);
     }
-    expect(MOBILE_SRC).not.toMatch(/<button[^>]*title=\{t\('set_sign_out'\)\}/);
-    expect(SIDEBAR_SRC).not.toMatch(/<button[^>]*title=\{t\('set_sign_out'\)\}/);
+    for (const src of [DRAWER_SRC, SIDEBAR_SRC]) {
+      expect(src).not.toMatch(/<button[^>]*title=\{t\('set_sign_out'\)\}/);
+    }
   });
 });
 
@@ -238,6 +277,9 @@ describe('the new chrome is fully translated', () => {
   const keys = new Set<string>();
   for (const [, src] of CHROME) {
     for (const m of src.matchAll(/\bt\(\s*'([a-z0-9_]+)'/g)) keys.add(m[1]);
+    // The bottom nav resolves short labels through a table, so the key literal
+    // sits in `labelKey:` rather than inside a t() call.
+    for (const m of src.matchAll(/labelKey:\s*'([a-z0-9_]+)'/g)) keys.add(m[1]);
   }
 
   it('collects a meaningful key set', () => {
@@ -255,6 +297,13 @@ describe('the new chrome is fully translated', () => {
       'nav_settings',
       'vehicle_actions_aria',
       'nav_current_vehicle',
+      'drawer_title',
+      'drawer_group_navigation',
+      'drawer_group_preferences',
+      'drawer_group_account',
+      'drawer_backup',
+      'navtab_overview',
+      'navtab_more',
     ]) {
       expect(keys, required).toContain(required);
     }

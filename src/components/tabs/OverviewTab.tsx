@@ -1,8 +1,14 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { AlertTriangle, Fuel, Wrench, Pencil, Trash2, Car, MoreVertical, Plus } from 'lucide-react';
+import { AlertTriangle, Fuel, Wrench, Pencil, Trash2, Car, MoreVertical, Plus, Gauge, Wallet, TrendingUp, X } from 'lucide-react';
 import { useTranslation } from '@/i18n/context';
 import { formatDate, localizedField } from '@/i18n/util';
 import { useOverlayRegistration } from '@/components/ui/useOverlayRegistration';
+import { MetricRow } from '@/components/ui/MetricRow';
+import { SectionCard } from '@/components/ui/SectionCard';
+import { Sparkline } from '@/components/ui/Sparkline';
+import { summarizeOverview } from '@/services/overviewSummary';
+import { fmtConsumption, fmtInt, fmtLiters, fmtMoney } from '@/services/numbers';
+import { relativeAge } from '@/services/dates';
 
 export interface OverviewTabProps {
   selectedVehicle: any;
@@ -29,6 +35,10 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
 }) => {
   const { t, dir, lang } = useTranslation();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [bannerDismissed, setBannerDismissed] = useState(
+    () => typeof window !== 'undefined' && window.localStorage.getItem('carbook_ov_banner') === '1',
+  );
+  const summary = summarizeOverview(fuelLogs, maintenanceLogs);
   const menuRef = useRef<HTMLDivElement>(null);
   // §4: this hand-rolled 3-dots dropdown does not use the Menu primitive, so it
   // registers with the Back stack on its own.
@@ -153,51 +163,122 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
         )}
       </div>
 
-      {/* Key Metrics Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <div className="bg-slate-950 border border-slate-800 p-4 rounded-lg">
-          <div className="text-xs text-slate-400 mb-1">{t('ov_current_odometer')}</div>
-          <div className="text-xl font-bold text-amber-400 font-mono">
-            {selectedVehicle.currentOdometer.toLocaleString()}{' '}
-            <span className="text-xs font-normal text-slate-400">{t('unit_km')}</span>
-          </div>
+      {/* Dismissible tip banner */}
+      {!bannerDismissed && (
+        <div className="flex items-start justify-between gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3">
+          <p className="text-xs leading-5 text-amber-200">{t('ov_banner_tip')}</p>
+          <button
+            type="button"
+            aria-label={t('ov_banner_dismiss_aria')}
+            onClick={() => {
+              setBannerDismissed(true);
+              if (typeof window !== 'undefined') window.localStorage.setItem('carbook_ov_banner', '1');
+            }}
+            className="shrink-0 rounded-lg p-1 text-amber-300 transition hover:bg-amber-500/20"
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
-        <div className="bg-slate-950 border border-slate-800 p-4 rounded-lg">
-          <div className="text-xs text-slate-400 mb-1">{t('ov_avg_consumption')}</div>
-          <div className="text-xl font-bold text-emerald-400 font-mono">
-            {reportData?.summary?.averageLitersPer100Km
-              ? `${reportData.summary.averageLitersPer100Km} ${t('unit_l_per_100km')}`
-              : t('ov_calculating')}
-          </div>
+      )}
+
+      {/* Hero: this month at a glance */}
+      <div className="rounded-2xl border border-amber-500/30 bg-gradient-to-b from-amber-500/15 to-slate-950 p-4">
+        <div className="text-xs text-slate-300">{t('ov_hero_month_cost')}</div>
+        <div className="text-3xl font-bold font-mono tabular-nums text-amber-400">
+          {fmtMoney(summary.monthTotal)} <span className="text-sm font-normal text-slate-300">{t('unit_currency')}</span>
         </div>
-        <div className="bg-slate-950 border border-slate-800 p-4 rounded-lg">
-          <div className="text-xs text-slate-400 mb-1">{t('ov_total_fuel_cost')}</div>
-          <div className="text-xl font-bold text-slate-100 font-mono">
-            {reportData?.summary?.totalFuelCost?.toLocaleString() || 0}{' '}
-            <span className="text-xs font-normal text-slate-400">{t('unit_currency')}</span>
-          </div>
-        </div>
-        <div className="bg-slate-950 border border-slate-800 p-4 rounded-lg">
-          <div className="text-xs text-slate-400 mb-1">{t('ov_total_maint_cost')}</div>
-          <div className="text-xl font-bold text-slate-100 font-mono">
-            {reportData?.summary?.totalMaintenanceCost?.toLocaleString() || 0}{' '}
-            <span className="text-xs font-normal text-slate-400">{t('unit_currency')}</span>
-          </div>
+        <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <MetricRow
+            className="bg-slate-950/60"
+            icon={<Fuel className="w-4 h-4" />}
+            label={t('ov_hero_last_price')}
+            value={
+              summary.lastFuelPrice !== null
+                ? `${fmtMoney(summary.lastFuelPrice)} ${t('unit_currency')}/${t('unit_liter')}`
+                : '—'
+            }
+            sub={
+              summary.lastFuelDate
+                ? `${formatDate(summary.lastFuelDate, lang)} · ${relativeAge(summary.lastFuelDate, lang)}`
+                : undefined
+            }
+          />
+          <MetricRow
+            className="bg-slate-950/60"
+            icon={<Gauge className="w-4 h-4" />}
+            label={t('ov_avg_consumption')}
+            tone="emerald"
+            value={
+              summary.avgConsumption !== null
+                ? `${fmtConsumption(summary.avgConsumption)} ${t('unit_l_per_100km')}`
+                : t('ov_calculating')
+            }
+            sub={
+              summary.changePct !== null
+                ? `${t('ov_trends_change')}: ${summary.changePct > 0 ? '+' : ''}${summary.changePct}%`
+                : undefined
+            }
+          />
         </div>
       </div>
 
+      {/* Key Metrics Cards */}
+      <SectionCard icon={<Gauge className="w-3.5 h-3.5 text-amber-400" />} title={t('ov_section_metrics')}>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <MetricRow
+            icon={<Gauge className="w-4 h-4" />}
+            label={t('ov_current_odometer')}
+            tone="amber"
+            value={
+              <>
+                {fmtInt(selectedVehicle.currentOdometer)}{' '}
+                <span className="text-xs font-normal text-slate-400">{t('unit_km')}</span>
+              </>
+            }
+          />
+          <MetricRow
+            icon={<Fuel className="w-4 h-4" />}
+            label={t('ov_avg_consumption')}
+            tone="emerald"
+            value={
+              reportData?.summary?.averageLitersPer100Km
+                ? `${reportData.summary.averageLitersPer100Km} ${t('unit_l_per_100km')}`
+                : t('ov_calculating')
+            }
+          />
+          <MetricRow
+            icon={<Wallet className="w-4 h-4" />}
+            label={t('ov_total_fuel_cost')}
+            value={
+              <>
+                {fmtMoney(reportData?.summary?.totalFuelCost)}{' '}
+                <span className="text-xs font-normal text-slate-400">{t('unit_currency')}</span>
+              </>
+            }
+          />
+          <MetricRow
+            icon={<Wrench className="w-4 h-4" />}
+            label={t('ov_total_maint_cost')}
+            value={
+              <>
+                {fmtMoney(reportData?.summary?.totalMaintenanceCost)}{' '}
+                <span className="text-xs font-normal text-slate-400">{t('unit_currency')}</span>
+              </>
+            }
+          />
+        </div>
+      </SectionCard>
+
       {/* Urgent Alerts Preview */}
-      <div className="bg-slate-950 border border-slate-800 rounded-lg p-4">
-        <div className="flex items-center justify-between mb-3">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-amber-400" />
-            <h3 className="font-semibold text-xs text-slate-200">{t('ov_upcoming_alerts')}</h3>
-          </div>
+      <SectionCard
+        icon={<AlertTriangle className="w-3.5 h-3.5 text-amber-400" />}
+        title={t('ov_upcoming_alerts')}
+        action={
           <button onClick={() => onSelectTab('alerts')} className="text-xs text-amber-400 hover:underline">
             {t('ov_view_all')}
           </button>
-        </div>
-
+        }
+      >
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {prioritizedSchedules.slice(0, 4).map((s, idx) => (
             <div
@@ -218,10 +299,10 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                   {lang === 'ar'
                     ? s.alertMessageAr
                     : s.status === 'overdue'
-                    ? t('alerts_overdue_by', { km: Math.abs(s.remainingKm || 0).toLocaleString() })
+                    ? t('alerts_overdue_by', { km: fmtInt(Math.abs(s.remainingKm || 0)) })
                     : s.status === 'due_soon'
-                    ? t('alerts_due_soon_remaining', { km: s.remainingKm?.toLocaleString() ?? 0 })
-                    : t('alerts_good_remaining', { km: s.remainingKm?.toLocaleString() ?? 0 })}
+                    ? t('alerts_due_soon_remaining', { km: fmtInt(s.remainingKm) })
+                    : t('alerts_good_remaining', { km: fmtInt(s.remainingKm) })}
                 </div>
               </div>
               <span
@@ -242,78 +323,119 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
             </div>
           ))}
         </div>
-      </div>
+      </SectionCard>
+
+      {/* Trends */}
+      <SectionCard icon={<TrendingUp className="w-3.5 h-3.5 text-amber-400" />} title={t('ov_trends_title')}>
+        {summary.series.length >= 2 ? (
+          <>
+            <div className="grid grid-cols-3 gap-2 text-center">
+              <div>
+                <div className="text-xs text-slate-400">{t('ov_trends_last')}</div>
+                <div className="text-base font-bold font-mono tabular-nums text-emerald-400">
+                  {fmtConsumption(summary.lastConsumption)}
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-slate-400">{t('ov_trends_avg')}</div>
+                <div className="text-base font-bold font-mono tabular-nums text-slate-100">
+                  {fmtConsumption(summary.avgConsumption)}
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-slate-400">{t('ov_trends_change')}</div>
+                <div
+                  className={`text-base font-bold font-mono tabular-nums ${
+                    (summary.changePct ?? 0) > 0 ? 'text-rose-300' : 'text-emerald-400'
+                  }`}
+                >
+                  {summary.changePct !== null ? `${summary.changePct > 0 ? '+' : ''}${summary.changePct}%` : '—'}
+                </div>
+              </div>
+            </div>
+            <Sparkline
+              series={summary.series}
+              className={`mt-2 ${(summary.changePct ?? 0) > 0 ? 'text-rose-300' : 'text-emerald-400'}`}
+            />
+            <div className="mt-1 text-xs text-slate-500 font-mono">
+              {formatDate(summary.series[0].date, lang)} — {formatDate(summary.series[summary.series.length - 1].date, lang)}
+            </div>
+          </>
+        ) : (
+          <div className="text-xs text-slate-500 text-center py-4">{t('ov_no_logs_yet')}</div>
+        )}
+      </SectionCard>
 
       {/* Recent Logs Preview */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {/* Recent Fuel */}
-        <div className="bg-slate-950 border border-slate-800 rounded-lg p-4">
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="font-semibold text-xs text-slate-200 flex items-center gap-1.5">
-              <Fuel className="w-3.5 h-3.5 text-amber-400" /> {t('ov_recent_fuel')}
-            </h3>
+        <SectionCard
+          icon={<Fuel className="w-3.5 h-3.5 text-amber-400" />}
+          title={t('ov_recent_fuel')}
+          action={
             <button onClick={() => onSelectTab('fuel')} className="text-xs text-amber-400 hover:underline">
               {t('ov_view_all')}
             </button>
-          </div>
-          <div className="space-y-2">
-            {fuelLogs.length === 0 ? (
-              <div className="text-xs text-slate-500 text-center py-4">{t('ov_no_logs_yet')}</div>
-            ) : (
-              fuelLogs.slice(0, 3).map((f, idx) => (
-                <div key={idx} className="bg-slate-900 p-2.5 rounded text-xs flex justify-between items-center">
-                  <div>
-                    <div className="font-medium text-slate-200 font-mono">
-                      {formatDate(f.fillDate, lang)} — {f.odometer.toLocaleString()} {t('unit_km')}
-                    </div>
-                    <div className="text-slate-400 text-xs">
-                      {f.liters} {t('unit_liter')} ({f.pricePerLiter} {t('unit_currency')}/{t('unit_liter')})
-                      {f.litersPer100Km && (
-                        <span className="text-emerald-400 mx-2 font-mono">
-                          • {f.litersPer100Km} {t('unit_l_per_100km')} ({f.costPerKm} {t('unit_currency')}/{t('unit_km')})
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  <div className="font-bold text-amber-400 font-mono">
-                    {f.totalCost} {t('unit_currency')}
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
+          }
+          bodyClassName="space-y-2"
+        >
+          {fuelLogs.length === 0 ? (
+            <div className="text-xs text-slate-500 text-center py-4">{t('ov_no_logs_yet')}</div>
+          ) : (
+            fuelLogs.slice(0, 3).map((f, idx) => (
+              <MetricRow
+                key={idx}
+                icon={<Fuel className="w-4 h-4" />}
+                label={`${formatDate(f.fillDate, lang)} — ${fmtInt(f.odometer)} ${t('unit_km')}`}
+                sub={
+                  <>
+                    {fmtLiters(f.liters)} {t('unit_liter')} @ {fmtMoney(f.pricePerLiter)} {t('unit_currency')}/{t('unit_liter')}
+                    {f.litersPer100Km ? (
+                      <span className="text-emerald-400 font-mono">
+                        {' '}• {fmtConsumption(f.litersPer100Km)} {t('unit_l_per_100km')}
+                      </span>
+                    ) : null}
+                  </>
+                }
+                trailing={
+                  <span className="text-base font-bold text-amber-400 font-mono tabular-nums">
+                    {fmtMoney(f.totalCost)} <span className="text-xs font-normal text-slate-400">{t('unit_currency')}</span>
+                  </span>
+                }
+              />
+            ))
+          )}
+        </SectionCard>
 
         {/* Recent Maintenance */}
-        <div className="bg-slate-950 border border-slate-800 rounded-lg p-4">
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="font-semibold text-xs text-slate-200 flex items-center gap-1.5">
-              <Wrench className="w-3.5 h-3.5 text-amber-400" /> {t('ov_recent_maint')}
-            </h3>
+        <SectionCard
+          icon={<Wrench className="w-3.5 h-3.5 text-amber-400" />}
+          title={t('ov_recent_maint')}
+          action={
             <button onClick={() => onSelectTab('maintenance')} className="text-xs text-amber-400 hover:underline">
               {t('ov_view_all')}
             </button>
-          </div>
-          <div className="space-y-2">
-            {maintenanceLogs.length === 0 ? (
-              <div className="text-xs text-slate-500 text-center py-4">{t('ov_no_logs_yet')}</div>
-            ) : (
-              maintenanceLogs.slice(0, 3).map((m, idx) => (
-                <div key={idx} className="bg-slate-900 p-2.5 rounded text-xs flex justify-between items-center">
-                  <div>
-                    <div className="font-medium text-slate-200">{m.title}</div>
-                    <div className="text-slate-400 text-xs font-mono">
-                      {formatDate(m.serviceDate, lang)} — {m.odometer.toLocaleString()} {t('unit_km')}
-                    </div>
-                  </div>
-                  <div className="font-bold text-slate-200 font-mono">
-                    {m.totalCost} {t('unit_currency')}
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
+          }
+          bodyClassName="space-y-2"
+        >
+          {maintenanceLogs.length === 0 ? (
+            <div className="text-xs text-slate-500 text-center py-4">{t('ov_no_logs_yet')}</div>
+          ) : (
+            maintenanceLogs.slice(0, 3).map((m, idx) => (
+              <MetricRow
+                key={idx}
+                icon={<Wrench className="w-4 h-4" />}
+                label={m.title}
+                sub={`${formatDate(m.serviceDate, lang)} — ${fmtInt(m.odometer)} ${t('unit_km')}`}
+                trailing={
+                  <span className="text-base font-bold text-slate-100 font-mono tabular-nums">
+                    {fmtMoney(m.totalCost)} <span className="text-xs font-normal text-slate-400">{t('unit_currency')}</span>
+                  </span>
+                }
+              />
+            ))
+          )}
+        </SectionCard>
       </div>
     </div>
   );

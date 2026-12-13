@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useTranslation } from '@/i18n/context';
 import { formatDate, localizedField } from '@/i18n/util';
 import { isCustomItemCode } from '@/services/presets';
+import { fmtInt } from '@/services/numbers';
 import { pushToast } from '@/components/ui/Toast';
 import { askConfirm } from '@/components/ui/ConfirmDialog';
 import { useOverlayRegistration } from '@/components/ui/useOverlayRegistration';
@@ -90,7 +91,7 @@ export const SchedulesTab: React.FC<SchedulesTabProps> = ({
     const targetOdo = currentOdometer > 0 ? currentOdometer : (item.schedule.lastDoneOdometer || 0);
 
     const title = localizedField(lang, item.schedule.titleAr, item.schedule.titleEn);
-    const confirmMsg = t('sched_mark_done_confirm', { title, odo: targetOdo.toLocaleString() });
+    const confirmMsg = t('sched_mark_done_confirm', { title, odo: fmtInt(targetOdo) });
 
     const ok = await askConfirm({ title: t('alerts_btn_mark_done'), message: confirmMsg });
     if (!ok) return;
@@ -192,7 +193,7 @@ export const SchedulesTab: React.FC<SchedulesTabProps> = ({
               <Gauge className="w-3.5 h-3.5 text-amber-400" />
               <span className="text-slate-400 text-xs">{t('dash_stat_odo')}:</span>
               <span className="font-mono font-bold text-amber-300">
-                {currentOdometer.toLocaleString()} {t('unit_km')}
+                {fmtInt(currentOdometer)} {t('unit_km')}
               </span>
             </div>
           )}
@@ -301,7 +302,7 @@ export const SchedulesTab: React.FC<SchedulesTabProps> = ({
                   <div className="flex justify-between items-center">
                     <span className="text-slate-400">{t('alerts_interval')}</span>
                     <span className="font-semibold text-slate-200 font-mono">
-                      {item.schedule.intervalKm?.toLocaleString()} {t('unit_km')}
+                      {fmtInt(item.schedule.intervalKm)} {t('unit_km')}
                       {item.schedule.intervalMonths ? ` • ${item.schedule.intervalMonths}m` : ''}
                     </span>
                   </div>
@@ -309,7 +310,7 @@ export const SchedulesTab: React.FC<SchedulesTabProps> = ({
                     <span className="text-slate-400">{t('alerts_last_done')}</span>
                     <span className="font-semibold text-slate-200 font-mono">
                       {item.schedule.lastDoneOdometer != null ? (
-                        `${item.schedule.lastDoneOdometer.toLocaleString()} ${t('unit_km')}`
+                        `${fmtInt(item.schedule.lastDoneOdometer)} ${t('unit_km')}`
                       ) : (
                         <span className="text-amber-400/90 font-sans text-xs font-medium">
                           {t('alerts_last_done_none')}
@@ -340,11 +341,11 @@ export const SchedulesTab: React.FC<SchedulesTabProps> = ({
                 ) : lang === 'ar' ? (
                   item.alertMessageAr
                 ) : isOverdue ? (
-                  t('alerts_overdue_by', { km: Math.abs(item.remainingKm || 0).toLocaleString() })
+                  t('alerts_overdue_by', { km: fmtInt(Math.abs(item.remainingKm || 0)) })
                 ) : isDueSoon ? (
-                  t('alerts_due_soon_remaining', { km: item.remainingKm?.toLocaleString() ?? 0 })
+                  t('alerts_due_soon_remaining', { km: fmtInt(item.remainingKm) })
                 ) : (
-                  t('alerts_good_remaining', { km: item.remainingKm?.toLocaleString() ?? 0 })
+                  t('alerts_good_remaining', { km: fmtInt(item.remainingKm) })
                 )}
 
                 {item.linkedFromLog && (
@@ -352,8 +353,8 @@ export const SchedulesTab: React.FC<SchedulesTabProps> = ({
                     <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                     <span>
                       {t('alerts_linked_from_log', {
-                        date: item.linkedFromLog.date,
-                        odo: item.linkedFromLog.odo.toLocaleString(),
+                        date: formatDate(item.linkedFromLog.date, lang),
+                        odo: fmtInt(item.linkedFromLog.odo),
                       })}
                     </span>
                   </div>

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from '@app/i18n/context';
 import { useDialogBehaviour } from '@app/components/ui/Modal';
+import { formatTimestamp } from '@app/services/dates';
 import type { SyncBoot, SyncState, SyncPhase } from '../offline/syncBoot';
 
 // A tiny offline/synced status indicator for the app shell. The shared web UI is
@@ -58,15 +60,6 @@ const SR_ONLY: React.CSSProperties = {
   whiteSpace: 'nowrap',
   border: 0,
 };
-
-function formatSyncTime(ms: number, lang: string): string {
-  try {
-    return new Intl.DateTimeFormat(lang, { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })
-      .format(new Date(ms));
-  } catch {
-    return new Date(ms).toLocaleString();
-  }
-}
 
 export function StatusChip({ boot }: { boot: SyncBoot }) {
   const { t, lang } = useTranslation();
@@ -147,29 +140,24 @@ export function StatusChip({ boot }: { boot: SyncBoot }) {
     return () => document.removeEventListener('pointerdown', onPointerDown, true);
   }, [open]);
 
+  const dock = useTopBarDock();
+  const dockRect = useDockRect(dock);
+
   const palette = note ? PALETTE.error : PALETTE[state.phase];
   const spinning = !note && state.phase === 'syncing';
   const statusLine = note ? t(note.key, note.vars) : t(state.messageKey, state.messageVars);
   const hint = t('sync_tap_hint');
 
-  return (
-    <div
-      aria-live="polite"
-      style={{
-        position: 'fixed',
-        // Collapsed dot: past the sticky top bar's buttons, inside the inline-end
-        // gutter. See the GEOMETRY note above (the old 6.5rem banner position sat
-        // on top of the tab body's content).
-        top: 'calc(3.9rem + env(safe-area-inset-top))',
-        insetInlineEnd: 'calc(0.15rem + env(safe-area-inset-right))',
-        zIndex: 80,
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'flex-end',
-        gap: '0.4rem',
-        fontFamily: 'system-ui, sans-serif',
-      }}
-    >
+  const shell: React.CSSProperties = {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'flex-end',
+    gap: '0.4rem',
+    fontFamily: 'system-ui, sans-serif',
+  };
+
+  const body = (
+    <>
       <button
         ref={dotRef}
         type="button"
@@ -218,6 +206,9 @@ export function StatusChip({ boot }: { boot: SyncBoot }) {
           style={{
             inlineSize: 'min(20rem, calc(100vw - 1.5rem))',
             maxBlockSize: 'calc(100vh - 12rem)',
+            // Docked in the header row, the panel hangs below the bar instead of
+            // pushing the header wider or being clipped by it.
+            ...(dock ? { position: 'fixed' as const, top: dockRect.bottom, insetInlineEnd: dockRect.end, zIndex: 81 } : null),
             overflowY: 'auto',
             padding: '0.7rem 0.8rem',
             borderRadius: '0.9rem',
@@ -246,7 +237,7 @@ export function StatusChip({ boot }: { boot: SyncBoot }) {
 
           {state.lastSyncedAt ? (
             <p style={{ margin: '0.35rem 0 0', color: '#94a3b8' }}>
-              {t('sync_last_at', { time: formatSyncTime(state.lastSyncedAt, lang) })}
+              {t('sync_last_at', { time: formatTimestamp(state.lastSyncedAt, lang) })}
             </p>
           ) : null}
 
@@ -267,8 +258,72 @@ export function StatusChip({ boot }: { boot: SyncBoot }) {
           </button>
         </div>
       ) : null}
+    </>
+  );
+
+  if (dock) {
+    return createPortal(<div aria-live="polite" style={shell}>{body}</div>, dock);
+  }
+  // No header slot (the plain web app): keep the floating inline-end gutter.
+  return (
+    <div
+      aria-live="polite"
+      style={{
+        ...shell,
+        position: 'fixed',
+        top: 'calc(3.9rem + env(safe-area-inset-top))',
+        insetInlineEnd: 'calc(0.15rem + env(safe-area-inset-right))',
+        zIndex: 80,
+      }}
+    >
+      {body}
     </div>
   );
+}
+
+/** Viewport anchor just below the docked dot; re-measured on resize. */
+function useDockRect(dock: HTMLElement | null) {
+  const [rect, setRect] = useState({ bottom: 0, end: 0 });
+  useEffect(() => {
+    if (!dock) return;
+    const measure = () => {
+      // Anchor under the whole bar: the dot sits mid-height, and a panel that
+      // starts there would clip the vehicle line behind it.
+      const r = (dock.closest('header') || dock).getBoundingClientRect();
+      const dot = dock.getBoundingClientRect();
+      const rtl = document.documentElement.dir === 'rtl';
+      setRect({
+        bottom: Math.round(r.bottom) + 8,
+        end: Math.max(8, Math.round(rtl ? dot.left : window.innerWidth - dot.right)),
+      });
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [dock]);
+  return rect;
+}
+
+/** The app shell exposes this mount point so the chip can sit inside the bar. */
+const DOCK_ID = 'carbook-topbar-status';
+
+function useTopBarDock(): HTMLElement | null {
+  const [dock, setDock] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    let alive = true;
+    let tries = 0;
+    const find = () => {
+      if (!alive) return;
+      const el = document.getElementById(DOCK_ID);
+      if (el) setDock(el);
+      else if (tries++ < 20) setTimeout(find, 50);
+    };
+    find();
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return dock;
 }
 
 function btnStyle(background: string, color: string): React.CSSProperties {

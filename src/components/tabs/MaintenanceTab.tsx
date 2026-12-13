@@ -1,8 +1,12 @@
 import React from 'react';
 import { PlusCircle, FileSpreadsheet, Edit2, Trash2 } from 'lucide-react';
 import { useTranslation } from '@/i18n/context';
+import { formatDate } from '@/i18n/util';
+import { fmtInt, fmtMoney } from '@/services/numbers';
 import { exportMaintenanceToExcel } from '@/services/exportExcel';
 import { useFileSaver } from '@/hooks/useFileSaver';
+import { Timeline } from '@/components/ui/Timeline';
+import { useVehicleTimeline } from '@/hooks/useVehicleTimeline';
 
 export interface MaintenanceTabProps {
   selectedVehicle: any;
@@ -21,6 +25,7 @@ export const MaintenanceTab: React.FC<MaintenanceTabProps> = ({
 }) => {
   const { t, lang } = useTranslation();
   const saver = useFileSaver();
+  const timelineGroups = useVehicleTimeline([], maintenanceLogs);
 
   return (
     <div className="space-y-4">
@@ -54,95 +59,17 @@ export const MaintenanceTab: React.FC<MaintenanceTabProps> = ({
         </div>
       </div>
 
-      {/* Mobile View: Material You (M3) Service Cards Feed */}
-      <div className="md:hidden space-y-3">
-        {maintenanceLogs.length === 0 ? (
-          <div className="p-8 text-center bg-slate-900/40 rounded-2xl border border-slate-800 text-xs text-slate-500">
-            {t('maint_empty_state')}
-          </div>
-        ) : (
-          maintenanceLogs.map((log, idx) => (
-            <div
-              key={idx}
-              className="bg-slate-900/80 border border-slate-800/90 rounded-2xl p-4 space-y-3 shadow-sm active:border-slate-700 transition"
-            >
-              {/* Top: Date & Odometer Chip */}
-              <div className="flex items-center justify-between">
-                <span className="text-xs text-slate-400 font-mono">{log.serviceDate}</span>
-                <span className="text-xs font-mono font-bold bg-amber-500/15 text-amber-400 px-2.5 py-0.5 rounded-full border border-amber-500/25">
-                  {log.odometer?.toLocaleString()} {t('unit_km')}
-                </span>
-              </div>
-
-              {/* Service Title */}
-              <div className="text-sm font-bold text-slate-100 leading-snug">{log.title}</div>
-
-              {/* Parts Breakdown Chips */}
-              {log.partsList && log.partsList.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 pt-0.5">
-                  {log.partsList.map((p: any, pIdx: number) => (
-                    <span
-                      key={pIdx}
-                      className="text-xs bg-slate-800/90 px-2.5 py-1 rounded-xl border border-slate-700/80 text-slate-200 flex items-center gap-1.5"
-                    >
-                      <span className="font-medium">{p.name}</span>
-                      <span
-                        className={`text-xs px-1.5 py-0.2 rounded font-semibold ${
-                          p.condition === 'new'
-                            ? 'bg-emerald-500/20 text-emerald-300'
-                            : 'bg-amber-500/20 text-amber-300'
-                        }`}
-                      >
-                        {p.condition === 'new' ? t('maint_cond_new') : t('maint_cond_used')}
-                      </span>
-                      <span className="font-mono text-amber-400 font-bold">
-                        {p.cost} {t('unit_currency')}
-                      </span>
-                    </span>
-                  ))}
-                </div>
-              )}
-
-              {/* Workshop or Notes if present */}
-              {(log.workshop || log.notes) && (
-                <div className="text-xs text-slate-400 bg-slate-950/70 p-2.5 rounded-xl border border-slate-800/70 flex items-center justify-between gap-2">
-                  {log.workshop && <span className="font-medium text-slate-300">📍 {log.workshop}</span>}
-                  {log.notes && <span className="text-slate-400 truncate text-xs">{log.notes}</span>}
-                </div>
-              )}
-
-              {/* Bottom: Cost Summary & Actions */}
-              <div className="flex items-center justify-between border-t border-slate-800/80 pt-2.5 text-xs">
-                <div>
-                  <div className="flex items-baseline gap-1">
-                    <span className="text-xs text-slate-400">{t('maint_th_total')}:</span>
-                    <span className="text-base font-bold font-mono text-amber-400">{log.totalCost}</span>
-                    <span className="text-xs text-slate-400">{t('unit_currency')}</span>
-                  </div>
-                  <span className="text-xs text-slate-500 block">
-                    ({log.partsCost} {t('maint_parts_count')} + {log.laborCost} {t('maint_labor')})
-                  </span>
-                </div>
-                <div className="flex items-center gap-1">
-                  <button
-                    onClick={() => onOpenEditMaintenance(log)}
-                    className="p-2 rounded-full text-slate-400 hover:text-amber-400 hover:bg-slate-800 transition"
-                    title={t('btn_edit')}
-                  >
-                    <Edit2 className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    onClick={() => onDeleteMaintenance(log.id)}
-                    className="p-2 rounded-full text-slate-400 hover:text-rose-400 hover:bg-slate-800 transition"
-                    title={t('btn_delete')}
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            </div>
-          ))
-        )}
+      {/* Mobile View: chronological month-grouped timeline (service-filtered) */}
+      <div className="md:hidden">
+        <Timeline
+          groups={timelineGroups}
+          emptyLabel={t('maint_empty_state')}
+          onEdit={(entry) => {
+            const log = maintenanceLogs.find((l) => String(l.id) === entry.id);
+            if (log) onOpenEditMaintenance(log);
+          }}
+          onDelete={(entry) => onDeleteMaintenance(entry.id)}
+        />
       </div>
 
       {/* Desktop View: Full Grid Table with horizontal scroll */}
@@ -169,9 +96,9 @@ export const MaintenanceTab: React.FC<MaintenanceTabProps> = ({
             ) : (
               maintenanceLogs.map((log, idx) => (
                 <tr key={idx} className="hover:bg-slate-900/50">
-                  <td className="p-3 font-mono">{log.serviceDate}</td>
+                  <td className="p-3 font-mono">{formatDate(log.serviceDate, lang)}</td>
                   <td className="p-3 font-semibold text-amber-400 font-mono">
-                    {log.odometer.toLocaleString()} {t('unit_km')}
+                    {fmtInt(log.odometer)} {t('unit_km')}
                   </td>
                   <td className="p-3 font-medium text-slate-100">
                     <div>{log.title}</div>
@@ -182,19 +109,19 @@ export const MaintenanceTab: React.FC<MaintenanceTabProps> = ({
                             key={pIdx}
                             className="text-xs bg-slate-800/80 px-1.5 py-0.5 rounded border border-slate-700 text-slate-300"
                           >
-                            {p.name} ({p.condition === 'new' ? t('maint_cond_new') : t('maint_cond_used')} - {p.cost}{' '}
-                            {t('unit_currency')})
+                            {p.name} ({p.condition === 'new' ? t('maint_cond_new') : t('maint_cond_used')} -{' '}
+                            {fmtMoney(p.cost)} {t('unit_currency')})
                           </span>
                         ))}
                       </div>
                     )}
                   </td>
                   <td className="p-3 text-slate-400 font-mono">
-                    {log.partsCost} {t('unit_currency')} ({t('maint_parts_count')}) + {log.laborCost}{' '}
-                    {t('unit_currency')} ({t('maint_labor')})
+                    {fmtMoney(log.partsCost)} {t('unit_currency')} ({t('maint_parts_count')}) +{' '}
+                    {fmtMoney(log.laborCost)} {t('unit_currency')} ({t('maint_labor')})
                   </td>
                   <td className="p-3 font-bold text-amber-400 font-mono">
-                    {log.totalCost} {t('unit_currency')}
+                    {fmtMoney(log.totalCost)} {t('unit_currency')}
                   </td>
                   <td className="p-3 text-slate-400">{log.workshop || '—'}</td>
                   <td className="p-3 text-center">

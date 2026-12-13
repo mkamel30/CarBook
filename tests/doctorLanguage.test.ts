@@ -188,6 +188,7 @@ describe('Every UI string is translatable', () => {
       status: 502,
       percent: '42',
       seconds: '3',
+      n: '4',
     };
     for (const lang of LANGS) {
       for (const key of Object.keys(DICTIONARIES[lang])) {
